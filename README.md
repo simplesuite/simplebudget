@@ -115,7 +115,7 @@ git clone https://github.com/simplesuite/simplebudget.git
 cd simplebudget
 
 # Install dependencies
-npm install
+npm ci
 
 # Start dev server (http://localhost:3000)
 npm run dev
