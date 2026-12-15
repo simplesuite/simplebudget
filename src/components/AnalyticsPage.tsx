@@ -1,39 +1,165 @@
+import { desktopLayoutQuery } from '../lib/useDesktopLayout';
 import React from 'react';
-import { useTheme } from '@mui/material/styles';
+import { alpha } from '@mui/material/styles';
+import type { ReactNode } from 'react';
 import Paper from '@mui/material/Paper';
 import Box from '@mui/material/Box';
-import Grid from '@mui/material/Grid';
+import Stack from '@mui/material/Stack';
 import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
-import Chip from '@mui/material/Chip';
 import { useTableStore } from '../store/tableStore';
 import Typography from '@mui/material/Typography';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import LockIcon from '@mui/icons-material/Lock';
-import dayjs from 'dayjs';
-import {
-    PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
-    BarChart, Bar, XAxis, YAxis, CartesianGrid, Legend,
-    AreaChart, Area, LineChart, Line,
-} from 'recharts';
+import dayjs, { type Dayjs } from 'dayjs';
+import { cumulativeSpending, observedDays, reportMonth } from '../lib/analyticsDates';
+import ButtonBase from '@mui/material/ButtonBase';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import Alert from '@mui/material/Alert';
+import Table from '@mui/material/Table';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableHead from '@mui/material/TableHead';
+import TableRow from '@mui/material/TableRow';
+import { useModalStore } from '../store/modalStore';
 import { supabase } from '../lib/supabase';
 import { useEntitlement } from '../lib/checkout';
+import { chartColors, currency, SeriesChart } from './subcomponents/AnalyticsCharts';
+import EmptyState from './subcomponents/EmptyState';
+import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
 
-const formatter = new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-});
+const panelGrid = {
+    display: 'grid', gap: 2, gridTemplateColumns: 'minmax(0, 1fr)',
+    [desktopLayoutQuery]: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
+};
 
-const COLORS = ['#4c809e', '#D6A058', '#6bbf8a', '#e07b7b', '#9b7fd4', '#e0a84c', '#5cc2c7', '#d4708f', '#8aad5e', '#c9884c'];
+function Panel({ title, detail, children }: { title: string; detail?: string; children: ReactNode }) {
+    return (
+        <Paper component="section" variant="outlined" sx={{ p: { xs: 2, lg: 2.5 }, borderRadius: 3, minWidth: 0 }}>
+            <Typography component="h3" variant="subtitle1" fontWeight={700}>{title}</Typography>
+            {detail && <Typography variant="body2" color="text.secondary">{detail}</Typography>}
+            <Box sx={{ mt: 1.5 }}>{children}</Box>
+        </Paper>
+    );
+}
 
-// --- This Month Tab ---
+function SectionHeading({ children }: { children: ReactNode }) {
+    return <Typography component="h2" sx={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.02em', mb: 1.5 }}>{children}</Typography>;
+}
+
+const shareFormatter = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 1 });
+
+function DistributionPanel({ title, data }: { title: string; data: { name: string; value: number }[] }) {
+    const total = data.reduce((sum, entry) => sum + entry.value, 0);
+    const ranked = data.length > 1;
+    return (
+        <Panel title={title}>
+            {ranked && (
+                <Typography variant="h5" sx={{ fontWeight: 700, mb: 1, fontVariantNumeric: 'tabular-nums' }}>
+                    {currency.format(total)}
+                </Typography>
+            )}
+            <Box component="ul" sx={{ p: 0, m: 0, listStyle: 'none' }}>
+                {data.map((entry, index) => {
+                    const share = entry.value / total;
+                    return (
+                        <Box component="li" key={index} sx={{ py: 1, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
+                            <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 1, alignItems: 'baseline' }}>
+                                <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{entry.name}</Typography>
+                                <Typography variant="body2" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                                    {currency.format(entry.value)}
+                                </Typography>
+                            </Box>
+                            {ranked && (
+                                <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 4.5em', gap: 1, alignItems: 'center' }}>
+                                    <Box aria-hidden sx={{ height: 6, borderRadius: 2, bgcolor: 'action.hover', overflow: 'hidden' }}>
+                                        <Box sx={{ width: `${share * 100}%`, height: '100%', bgcolor: 'primary.main', borderRadius: 2 }} />
+                                    </Box>
+                                    <Typography variant="caption" color="text.secondary" sx={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
+                                        {share < 0.001 ? '<0.1%' : shareFormatter.format(share)}
+                                    </Typography>
+                                </Box>
+                            )}
+                        </Box>
+                    );
+                })}
+            </Box>
+        </Panel>
+    );
+}
+
+type Expense = { recordID: string; title: string; amount: number; transactionDate: number };
+
+function LargestExpenses({ expenses }: { expenses: Expense[] }) {
+    const setCurrentTransaction = useModalStore(s => s.setCurrentTransaction);
+    const setEditTransaction = useModalStore(s => s.setEditTransaction);
+    const largest = expenses[0].amount;
+    return (
+        <Panel title="Largest expenses">
+            <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none' }}>
+                {expenses.map(expense => {
+                    const share = largest > 0 ? Math.max(0, expense.amount / largest) : 0;
+                    return (
+                        <Box component="li" key={expense.recordID} sx={{ '& + li': { borderTop: 1, borderColor: 'divider' } }}>
+                            <ButtonBase
+                                onClick={() => {
+                                    setCurrentTransaction(expense.recordID);
+                                    setEditTransaction(true);
+                                }}
+                                sx={{
+                                    width: '100%', textAlign: 'left', display: 'flex', gap: 1, px: 1, py: 1.25, borderRadius: 2,
+                                    '&:hover': { bgcolor: 'action.hover' },
+                                    '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+                                }}
+                            >
+                                <Box sx={{ flex: 1, minWidth: 0 }}>
+                                    <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>
+                                        {expense.title || 'Untitled expense'}
+                                    </Typography>
+                                    <Typography variant="caption" color="text.secondary">
+                                        {dayjs(expense.transactionDate).format('MMM D')}
+                                    </Typography>
+                                    <Box sx={{
+                                        display: 'grid', gridTemplateColumns: `minmax(0, ${share}fr) max-content minmax(0, ${1 - share}fr)`,
+                                        gap: 1, alignItems: 'center',
+                                    }}>
+                                        <Box aria-hidden sx={{ height: 7, bgcolor: 'secondary.main', borderRadius: 2 }} />
+                                        <Typography variant="body2" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                                            {currency.format(expense.amount)}
+                                        </Typography>
+                                    </Box>
+                                </Box>
+                                <ChevronRightIcon fontSize="small" color="action" />
+                            </ButtonBase>
+                        </Box>
+                    );
+                })}
+            </Box>
+        </Panel>
+    );
+}
+
+function partialCutoff(date: Dayjs, dayCount: number | undefined) {
+    return dayCount && dayCount < date.daysInMonth() ? date.date(dayCount).format('MMM D') : undefined;
+}
+
+function LockedAnalytics({ title, description }: { title: string; description: string }) {
+    return (
+        <Paper variant="outlined" sx={{ borderRadius: 3 }}>
+            <EmptyState icon={<LockIcon />} title={title} description={description} />
+        </Paper>
+    );
+}
+
 function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
     const categoriesArray = useTableStore(s => s.categories);
     const sectionsArray = useTableStore(s => s.sections);
     const transactionsArray = useTableStore(s => s.transactions);
-    const theme = useTheme();
-    const textColor = theme.palette.text.secondary;
+    const { month, year } = useTableStore(s => s.currentBudgetAndMonth);
+    const date = reportMonth(month, year);
+    const dayCount = observedDays(date, dayjs());
+    const cutoff = partialCutoff(date, dayCount);
 
     const incomeData = categoriesArray
         .filter(c => sectionsArray.find(s => s.recordID === c.sectionID)?.sectionType === 'income')
@@ -52,445 +178,293 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
         .filter(d => d.value > 0)
         .sort((a, b) => b.value - a.value);
 
-    const sortedTransactions = [...transactionsArray]
-        .filter(t => t.transactionType === 'expense')
-        .sort((a, b) => a.transactionDate - b.transactionDate);
+    const expenses: Expense[] = transactionsArray
+        .filter(transaction => {
+            const transactionDate = dayjs(transaction.transactionDate);
+            return transaction.transactionType === 'expense' && transactionDate.isSame(date, 'month') && transactionDate.date() <= dayCount;
+        })
+        .map(transaction => ({ ...transaction, amount: Number(transaction.amount) }));
 
-    const spendingByDay: { date: string; amount: number }[] = [];
-    let cumulative = 0;
-    const dayMap = new Map<string, number>();
-    sortedTransactions.forEach(t => {
-        const day = dayjs(t.transactionDate).format('MMM D');
-        cumulative += t.amount;
-        dayMap.set(day, cumulative);
-    });
-    dayMap.forEach((val, key) => {
-        spendingByDay.push({ date: key, amount: Math.round(val * 100) / 100 });
-    });
+    const dailyAmounts = new Map<number, number>();
+    const weekdayAmounts = Array<number>(7).fill(0);
+    const weeklyCounts = Array<number>(Math.ceil(dayCount / 7)).fill(0);
+    for (const expense of expenses) {
+        const transactionDate = dayjs(expense.transactionDate);
+        const day = transactionDate.date();
+        dailyAmounts.set(day, (dailyAmounts.get(day) ?? 0) + expense.amount);
+        weekdayAmounts[transactionDate.day()] += expense.amount;
+        weeklyCounts[Math.floor((day - 1) / 7)] += 1;
+    }
 
-    const tooltipStyle = {
-        contentStyle: {
-            backgroundColor: theme.palette.background.paper,
-            border: `1px solid ${theme.palette.divider}`,
-            borderRadius: 8,
-            color: textColor,
-        },
-    };
-
-    const renderPieLabel = ({ name, value }: any) =>
-        value > 0 ? `${name} ${formatter.format(value)}` : '';
-
-    // Spending by Day of Week
-    const dayOfWeekMap = new Map<string, number>();
-    const dayOrder = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    dayOrder.forEach(d => dayOfWeekMap.set(d, 0));
-    sortedTransactions.forEach(t => {
-        const dow = dayjs(t.transactionDate).format('ddd');
-        dayOfWeekMap.set(dow, (dayOfWeekMap.get(dow) || 0) + t.amount);
-    });
-    const spendingByDow = dayOrder.map(d => ({ day: d, amount: Math.round((dayOfWeekMap.get(d) || 0) * 100) / 100 }));
-    const hasSpendingByDow = spendingByDow.some(d => d.amount > 0);
-
-    // Average Transaction Size
-    const expenseTransactionCount = sortedTransactions.length;
-    const totalExpenseAmount = sortedTransactions.reduce((acc, t) => acc + t.amount, 0);
-    const avgTransactionSize = expenseTransactionCount > 0 ? Math.round((totalExpenseAmount / expenseTransactionCount) * 100) / 100 : 0;
-
-    // Top 5 Biggest Transactions
-    const top5Transactions = [...sortedTransactions]
-        .sort((a, b) => b.amount - a.amount)
-        .slice(0, 5)
-        .map(t => ({ name: t.title, amount: Math.round(t.amount * 100) / 100 }));
-
-    // Transaction Frequency (by week of month)
-    const weekMap = new Map<string, number>();
-    sortedTransactions.forEach(t => {
-        const weekNum = Math.ceil(dayjs(t.transactionDate).date() / 7);
-        const label = `Week ${weekNum}`;
-        weekMap.set(label, (weekMap.get(label) || 0) + 1);
-    });
-    const transactionFrequency = ['Week 1', 'Week 2', 'Week 3', 'Week 4', 'Week 5']
-        .map(w => ({ week: w, count: weekMap.get(w) || 0 }))
-        .filter((_, i, arr) => i < 4 || arr[4]?.count > 0); // only show week 5 if it has data
+    const spendingByDay = cumulativeSpending(dailyAmounts, dayCount);
+    const expenseTransactionCount = expenses.length;
+    const totalExpenseAmount = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+    const avgTransactionSize = expenseTransactionCount ? totalExpenseAmount / expenseTransactionCount : 0;
+    const topExpenses = [...expenses].sort((a, b) => b.amount - a.amount).slice(0, 5);
 
     return (
-        <Grid container spacing={2} sx={{ maxWidth: { xs: 500, md: 1040 }, width: '100%' }}>
-            {incomeData.length > 0 && (
-                <Grid size={{ xs: 12, md: 6 }}>
-                    <Paper elevation={4} sx={{ borderRadius: 3, p: 2 }}>
-                        <Typography textAlign='center' color='text.secondary' variant='h6' sx={{ fontWeight: '600', mb: 1 }}>
-                            Income Sources
-                        </Typography>
-                        <ResponsiveContainer width="100%" height={250}>
-                            <PieChart>
-                                <Pie data={incomeData} dataKey="value" nameKey="name" cx="50%" cy="50%"
-                                    outerRadius={90} innerRadius={50} cornerRadius="1%" paddingAngle={2}
-                                    label={renderPieLabel} labelLine={false}>
-                                    {incomeData.map((_, i) => (
-                                        <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                                    ))}
-                                </Pie>
-                                <Tooltip formatter={(val) => formatter.format(Number(val))} {...tooltipStyle} />
-                            </PieChart>
-                        </ResponsiveContainer>
-                        {incomeData.map((d, i) => (
-                            <Box key={d.name} display='flex' justifyContent='space-between' sx={{ mx: 1, my: 0.5 }}>
-                                <Box display='flex' alignItems='center' gap={1}>
-                                    <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: COLORS[i % COLORS.length] }} />
-                                    <Typography variant='body2' color='text.secondary'>{d.name}</Typography>
-                                </Box>
-                                <Typography variant='body2' color='text.secondary' fontWeight='bold'>{formatter.format(d.value)}</Typography>
-                            </Box>
-                        ))}
+        <Stack spacing={3}>
+            <Box>
+                <SectionHeading>Budget plan</SectionHeading>
+                {incomeData.length || expenseData.length ? (
+                    <Box sx={panelGrid}>
+                        {incomeData.length > 0 && <DistributionPanel title="Planned income" data={incomeData} />}
+                        {expenseData.length > 0 && <DistributionPanel title="Planned expenses" data={expenseData} />}
+                    </Box>
+                ) : (
+                    <Paper variant="outlined" sx={{ borderRadius: 3 }}>
+                        <EmptyState icon={<AssessmentOutlinedIcon />} title="No planned amounts yet"
+                            description="Set amounts in your budget categories to see the breakdown here." />
                     </Paper>
-                </Grid>
-            )}
-
-            {expenseData.length > 0 && (
-                <Grid size={{ xs: 12, md: 6 }}>
-                    <Paper elevation={4} sx={{ borderRadius: 3, p: 2 }}>
-                        <Typography textAlign='center' color='text.secondary' variant='h6' sx={{ fontWeight: '600', mb: 1 }}>
-                            Expense Distribution
-                        </Typography>
-                        <ResponsiveContainer width="100%" height={250}>
-                            <PieChart>
-                                <Pie data={expenseData} dataKey="value" nameKey="name" cx="50%" cy="50%"
-                                    outerRadius={90} innerRadius={50} cornerRadius="1%" paddingAngle={2}
-                                    label={renderPieLabel} labelLine={false}>
-                                    {expenseData.map((_, i) => (
-                                        <Cell key={i} fill={COLORS[i % COLORS.length]} />
-                                    ))}
-                                </Pie>
-                                <Tooltip formatter={(val) => formatter.format(Number(val))} {...tooltipStyle} />
-                            </PieChart>
-                        </ResponsiveContainer>
-                        {expenseData.map((d, i) => (
-                            <Box key={d.name} display='flex' justifyContent='space-between' sx={{ mx: 1, my: 0.5 }}>
-                                <Box display='flex' alignItems='center' gap={1}>
-                                    <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: COLORS[i % COLORS.length] }} />
-                                    <Typography variant='body2' color='text.secondary'>{d.name}</Typography>
-                                </Box>
-                                <Typography variant='body2' color='text.secondary' fontWeight='bold'>{formatter.format(d.value)}</Typography>
-                            </Box>
-                        ))}
-                    </Paper>
-                </Grid>
-            )}
-
-            {/* Advanced Section */}
+                )}
+            </Box>
             {hasPro ? (
-                <>
-                    <Grid size={12}>
-                        <Typography variant='subtitle1' color='text.secondary' sx={{ fontWeight: 600, mt: 1 }}>
-                            Advanced
-                        </Typography>
-                    </Grid>
-            {spendingByDay.length > 1 && (
-                <Grid size={{ xs: 12, md: 6 }}>
-                    <Paper elevation={4} sx={{ borderRadius: 3, p: 2 }}>
-                        <Typography textAlign='center' color='text.secondary' variant='h6' sx={{ fontWeight: '600', mb: 1 }}>
-                            Spending Over Time
-                        </Typography>
-                        <ResponsiveContainer width="100%" height={250}>
-                            <AreaChart data={spendingByDay} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-                                <defs>
-                                    <linearGradient id="spendGradient" x1="0" y1="0" x2="0" y2="1">
-                                        <stop offset="5%" stopColor="#e07b7b" stopOpacity={0.3} />
-                                        <stop offset="95%" stopColor="#e07b7b" stopOpacity={0} />
-                                    </linearGradient>
-                                </defs>
-                                <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
-                                <XAxis dataKey="date" tick={{ fill: textColor, fontSize: 12 }} />
-                                <YAxis tick={{ fill: textColor, fontSize: 12 }} tickFormatter={(v) => `$${v}`} />
-                                <Tooltip formatter={(val) => formatter.format(Number(val))} {...tooltipStyle} />
-                                <Area type="monotone" dataKey="amount" stroke="#e07b7b" fill="url(#spendGradient)" strokeWidth={2} name="Total Spent" />
-                            </AreaChart>
-                        </ResponsiveContainer>
-                    </Paper>
-                </Grid>
-            )}
-
-            {/* Spending by Day of Week */}
-            {hasSpendingByDow && (
-                <Grid size={{ xs: 12, md: 6 }}>
-                    <Paper elevation={4} sx={{ borderRadius: 3, p: 2 }}>
-                        <Typography textAlign='center' color='text.secondary' variant='h6' sx={{ fontWeight: '600', mb: 1 }}>
-                            Spending by Day of Week
-                        </Typography>
-                        <ResponsiveContainer width="100%" height={250}>
-                            <BarChart data={spendingByDow} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
-                                <XAxis dataKey="day" tick={{ fill: textColor, fontSize: 12 }} />
-                                <YAxis tick={{ fill: textColor, fontSize: 12 }} tickFormatter={(v) => `$${v}`} />
-                                <Tooltip formatter={(val) => formatter.format(Number(val))} {...tooltipStyle} />
-                                <Bar dataKey="amount" fill="#9b7fd4" radius={[4, 4, 0, 0]} name="Spent" />
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </Paper>
-                </Grid>
-            )}
-
-            {/* Average Transaction Size + Transaction Frequency */}
-            {expenseTransactionCount > 0 && (
-                <Grid size={{ xs: 12, md: 6 }}>
-                    <Paper elevation={4} sx={{ borderRadius: 3, p: 2 }}>
-                        <Typography textAlign='center' color='text.secondary' variant='h6' sx={{ fontWeight: '600', mb: 1 }}>
-                            Transaction Stats
-                        </Typography>
-                        <Box display='flex' justifyContent='space-around' sx={{ mb: 2 }}>
-                            <Box textAlign='center'>
-                                <Typography variant='h5' color='text.primary' sx={{ fontWeight: 600 }}>
-                                    {formatter.format(avgTransactionSize)}
-                                </Typography>
-                                <Typography variant='caption' color='text.secondary'>Avg Transaction</Typography>
+                <Box>
+                    <SectionHeading>Spending activity</SectionHeading>
+                    {cutoff && <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+                        Through {cutoff}
+                    </Typography>}
+                    {expenseTransactionCount ? (
+                        <Stack spacing={2}>
+                            <Paper component="section" variant="outlined" sx={{
+                                minWidth: 0, borderRadius: 3, p: { xs: 2, lg: 2.5 },
+                                backgroundImage: theme => `linear-gradient(135deg, ${alpha(theme.palette.primary.main, 0.1)}, transparent 70%)`,
+                            }}>
+                                <Box component="dl" sx={{
+                                    m: 0, display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', sm: 'repeat(3, minmax(0, 1fr))' },
+                                    gap: 2, '& > :first-of-type': { gridColumn: { xs: '1 / -1', sm: 'auto' } },
+                                }}>
+                                    {[
+                                        { label: 'Total spent', value: currency.format(totalExpenseAmount) },
+                                        { label: 'Expense transactions', value: String(expenseTransactionCount) },
+                                        { label: 'Average expense', value: currency.format(avgTransactionSize) },
+                                    ].map(({ label, value }) => (
+                                        <Box key={label}>
+                                            <Typography component="dt" variant="body2" color="text.secondary">{label}</Typography>
+                                            <Typography component="dd" sx={{
+                                                m: 0, fontSize: { xs: 22, lg: 30 }, fontWeight: 700, overflowWrap: 'anywhere',
+                                                letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums',
+                                            }}>{value}</Typography>
+                                        </Box>
+                                    ))}
+                                </Box>
+                            </Paper>
+                            <Panel title="Spending over time" detail="Cumulative expenses by calendar day">
+                                <SeriesChart label="Cumulative expenses" kind="area" stepped height={256}
+                                    categories={spendingByDay.map((_, index) => date.date(index + 1).format('MMM D'))}
+                                    series={[{ name: 'Total spent', color: chartColors[0], values: spendingByDay }]} />
+                            </Panel>
+                            <Box sx={panelGrid}>
+                                {weekdayAmounts.some(amount => amount > 0) && (
+                                    <Panel title="Spending by weekday">
+                                        <SeriesChart label="Spending by weekday" categories={['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']}
+                                            series={[{ name: 'Spent', color: chartColors[4], values: weekdayAmounts }]} />
+                                    </Panel>
+                                )}
+                                <Panel title="Expenses by week" detail="Transaction count by days of the month">
+                                    <SeriesChart label="Expense transactions by week" unit="count"
+                                        categories={weeklyCounts.map((_, index) => {
+                                            const first = index * 7 + 1;
+                                            const last = Math.min(dayCount, (index + 1) * 7);
+                                            return first === last ? String(first) : `${first}–${last}`;
+                                        })}
+                                        series={[{ name: 'Transactions', color: chartColors[6], values: weeklyCounts }]} />
+                                </Panel>
                             </Box>
-                            <Box textAlign='center'>
-                                <Typography variant='h5' color='text.primary' sx={{ fontWeight: 600 }}>
-                                    {expenseTransactionCount}
-                                </Typography>
-                                <Typography variant='caption' color='text.secondary'>Total Transactions</Typography>
-                            </Box>
-                        </Box>
-                        <Typography textAlign='center' color='text.secondary' variant='subtitle2' sx={{ fontWeight: '600', mb: 1 }}>
-                            Transactions by Week
-                        </Typography>
-                        <ResponsiveContainer width="100%" height={150}>
-                            <BarChart data={transactionFrequency} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
-                                <XAxis dataKey="week" tick={{ fill: textColor, fontSize: 12 }} />
-                                <YAxis tick={{ fill: textColor, fontSize: 12 }} allowDecimals={false} />
-                                <Tooltip {...tooltipStyle} />
-                                <Bar dataKey="count" fill="#5cc2c7" radius={[4, 4, 0, 0]} name="Transactions" />
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </Paper>
-                </Grid>
-            )}
-
-            {/* Top 5 Biggest Transactions */}
-            {top5Transactions.length > 0 && (
-                <Grid size={{ xs: 12, md: 6 }}>
-                    <Paper elevation={4} sx={{ borderRadius: 3, p: 2 }}>
-                        <Typography textAlign='center' color='text.secondary' variant='h6' sx={{ fontWeight: '600', mb: 1 }}>
-                            Top 5 Biggest Expenses
-                        </Typography>
-                        <ResponsiveContainer width="100%" height={250}>
-                            <BarChart data={top5Transactions} layout="vertical" margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
-                                <XAxis type="number" tick={{ fill: textColor, fontSize: 12 }} tickFormatter={(v) => `$${v}`} />
-                                <YAxis type="category" dataKey="name" tick={{ fill: textColor, fontSize: 11 }} width={100} />
-                                <Tooltip formatter={(val) => formatter.format(Number(val))} {...tooltipStyle} />
-                                <Bar dataKey="amount" fill="#D6A058" radius={[0, 4, 4, 0]} name="Amount" />
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </Paper>
-                </Grid>
-            )}
-                </>
+                            <LargestExpenses expenses={topExpenses} />
+                        </Stack>
+                    ) : (
+                        <Paper variant="outlined" sx={{ borderRadius: 3 }}>
+                            <EmptyState title="No expenses recorded" description="Expense transactions will appear here once you add them." />
+                        </Paper>
+                    )}
+                </Box>
             ) : (
-                <Grid size={12}>
-                    <Paper elevation={2} sx={{ borderRadius: 3, p: 3, textAlign: 'center' }}>
-                        <LockIcon sx={{ fontSize: 36, color: 'text.disabled', mb: 0.5 }} />
-                        <Typography variant='subtitle1' color='text.secondary' sx={{ fontWeight: 600 }}>
-                            Advanced Analytics
-                        </Typography>
-                        <Typography variant='body2' color='text.disabled'>
-                            Upgrade to Pro to unlock detailed spending insights, trends, and more.
-                        </Typography>
-                    </Paper>
-                </Grid>
+                <LockedAnalytics title="Spending activity is a Pro feature"
+                    description="Upgrade to Pro for spending totals, transaction breakdowns, and historical trends." />
             )}
-        </Grid>
+        </Stack>
     );
 }
 
-// --- Trends Tab ---
 interface MonthData {
-    month: string;
-    year: number;
+    dayCount: number;
     totalSpent: number;
     totalIncome: number;
-    categorySpending: Map<string, number>; // keyed by category NAME
-    dailySpending: Map<number, number>; // keyed by day of month (1-31), cumulative
+    categorySpending: Map<string, number>;
+    dailySpending: Map<number, number>;
 }
 
-function TrendsTab() {
-    const currentBudget = useTableStore(s => s.currentBudgetAndMonth);
-    const theme = useTheme();
-    const textColor = theme.palette.text.secondary;
+async function fetchMonthData(budgetID: string, month: Dayjs, today: Dayjs): Promise<MonthData | null> {
+    const dayCount = observedDays(month, today);
+    if (!dayCount) return null;
 
-    const [loading, setLoading] = React.useState(true);
-    const [monthsData, setMonthsData] = React.useState<MonthData[]>([]);
+    const { data: sections, error: sectionsError } = await supabase
+        .from('sections')
+        .select('recordID, sectionType')
+        .eq('budgetID', budgetID)
+        .eq('sectionMonth', month.format('MMMM'))
+        .eq('sectionYear', month.year());
+    if (sectionsError) throw sectionsError;
+    if (!sections.length) return null;
 
-    const tooltipStyle = {
-        contentStyle: {
-            backgroundColor: theme.palette.background.paper,
-            border: `1px solid ${theme.palette.divider}`,
-            borderRadius: 8,
-            color: textColor,
-        },
-    };
+    const { data: categories, error: categoriesError } = await supabase
+        .from('categories')
+        .select('recordID, categoryName, sectionID')
+        .in('sectionID', sections.map(section => section.recordID));
+    if (categoriesError) throw categoriesError;
+    if (!categories.length) return null;
 
-    React.useEffect(() => {
-        fetchTrendData();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentBudget.budgetID, currentBudget.month, currentBudget.year]);
+    const { data: transactions, error: transactionsError } = await supabase
+        .from('transactions')
+        .select('amount, categoryID, transactionDate, transactionType')
+        .in('categoryID', categories.map(category => category.recordID));
+    if (transactionsError) throw transactionsError;
 
-    async function fetchTrendData() {
-        setLoading(true);
-        try {
-            const currentDate = dayjs(`${currentBudget.month} 1, ${currentBudget.year}`);
-            // We need: this month, last month, and 12 months ago (plus months in between for 3-month category trend)
-            const monthsToFetch = [
-                { month: currentDate.format('MMMM'), year: currentDate.year() },
-                { month: currentDate.subtract(1, 'month').format('MMMM'), year: currentDate.subtract(1, 'month').year() },
-                { month: currentDate.subtract(2, 'month').format('MMMM'), year: currentDate.subtract(2, 'month').year() },
-                { month: currentDate.subtract(12, 'month').format('MMMM'), year: currentDate.subtract(12, 'month').year() },
-            ];
+    const sectionTypes = new Map(sections.map(section => [section.recordID, section.sectionType]));
+    const categoriesByID = new Map(categories.map(category => [category.recordID, category]));
+    const categorySpending = new Map<string, number>();
+    const dailySpending = new Map<number, number>();
+    let totalSpent = 0;
+    let totalIncome = 0;
+    let hasRecords = false;
 
-            // Remove duplicates
-            const unique = monthsToFetch.filter((m, i, arr) =>
-                arr.findIndex(x => x.month === m.month && x.year === m.year) === i
-            );
+    for (const transaction of transactions) {
+        const date = dayjs(transaction.transactionDate);
+        if (!date.isSame(month, 'month') || date.date() > dayCount) continue;
+        const category = categoriesByID.get(transaction.categoryID);
+        if (!category || sectionTypes.get(category.sectionID) !== transaction.transactionType) continue;
 
-            const results: MonthData[] = [];
-
-            for (const { month, year } of unique) {
-                // Fetch ALL sections for this month (income + expense)
-                const { data: allSections } = await supabase
-                    .from('sections')
-                    .select()
-                    .eq('budgetID', currentBudget.budgetID)
-                    .eq('sectionMonth', month)
-                    .eq('sectionYear', year);
-
-                if (!allSections || allSections.length === 0) {
-                    results.push({ month, year, totalSpent: 0, totalIncome: 0, categorySpending: new Map(), dailySpending: new Map() });
-                    continue;
-                }
-
-                const expenseSections = allSections.filter((s: any) => s.sectionType === 'expense');
-                const incomeSections = allSections.filter((s: any) => s.sectionType === 'income');
-
-                // Fetch categories for all sections
-                const { data: categories } = await supabase
-                    .from('categories')
-                    .select()
-                    .in('sectionID', allSections.map((s: any) => s.recordID));
-
-                if (!categories || categories.length === 0) {
-                    results.push({ month, year, totalSpent: 0, totalIncome: 0, categorySpending: new Map(), dailySpending: new Map() });
-                    continue;
-                }
-
-                const expenseCatIds = new Set(
-                    categories
-                        .filter((c: any) => expenseSections.some((s: any) => s.recordID === c.sectionID))
-                        .map((c: any) => c.recordID)
-                );
-                const incomeCatIds = new Set(
-                    categories
-                        .filter((c: any) => incomeSections.some((s: any) => s.recordID === c.sectionID))
-                        .map((c: any) => c.recordID)
-                );
-
-                // Build a map from category ID -> category name for expense categories
-                const idToName = new Map<string, string>();
-                categories.forEach((c: any) => {
-                    if (expenseCatIds.has(c.recordID)) {
-                        idToName.set(c.recordID, c.categoryName);
-                    }
-                });
-
-                // Fetch transactions for all categories
-                const { data: transactions } = await supabase
-                    .from('transactions')
-                    .select()
-                    .in('categoryID', categories.map((c: any) => c.recordID));
-
-                // Aggregate spending by category NAME and compute totals
-                const categorySpending = new Map<string, number>();
-                let totalSpent = 0;
-                let totalIncome = 0;
-
-                (transactions || []).forEach((t: any) => {
-                    if (t.transactionType === 'expense' && expenseCatIds.has(t.categoryID)) {
-                        totalSpent += t.amount;
-                        const catName = idToName.get(t.categoryID) || 'Unknown';
-                        const current = categorySpending.get(catName) || 0;
-                        categorySpending.set(catName, current + t.amount);
-                    } else if (t.transactionType === 'income' && incomeCatIds.has(t.categoryID)) {
-                        totalIncome += t.amount;
-                    }
-                });
-
-                // Build daily cumulative spending (by day of month)
-                const dailySpending = new Map<number, number>();
-                const expenseTransactions = (transactions || [])
-                    .filter((t: any) => t.transactionType === 'expense' && expenseCatIds.has(t.categoryID))
-                    .sort((a: any, b: any) => a.transactionDate - b.transactionDate);
-                let dailyCumulative = 0;
-                expenseTransactions.forEach((t: any) => {
-                    const dayOfMonth = dayjs(t.transactionDate).date();
-                    dailyCumulative += t.amount;
-                    dailySpending.set(dayOfMonth, Math.round(dailyCumulative * 100) / 100);
-                });
-
-                results.push({
-                    month,
-                    year,
-                    totalSpent: Math.round(totalSpent * 100) / 100,
-                    totalIncome: Math.round(totalIncome * 100) / 100,
-                    categorySpending,
-                    dailySpending,
-                });
-            }
-
-            setMonthsData(results);
-        } catch (err) {
-            console.error('Error fetching trend data:', err);
-        } finally {
-            setLoading(false);
+        const amount = Number(transaction.amount);
+        if (transaction.transactionType === 'expense') {
+            const name = category.categoryName || 'Unknown';
+            totalSpent += amount;
+            categorySpending.set(name, (categorySpending.get(name) ?? 0) + amount);
+            dailySpending.set(date.date(), (dailySpending.get(date.date()) ?? 0) + amount);
+            hasRecords = true;
+        } else if (transaction.transactionType === 'income') {
+            totalIncome += amount;
+            hasRecords = true;
         }
     }
 
-    if (loading) {
-        return (
-            <Box display='flex' justifyContent='center' py={4}>
-                <Typography color='text.secondary'>Loading trends...</Typography>
+    return hasRecords ? {
+        dayCount,
+        totalSpent: Math.round(totalSpent * 100) / 100,
+        totalIncome: Math.round(totalIncome * 100) / 100,
+        categorySpending,
+        dailySpending,
+    } : null;
+}
+
+function ComparisonPanel({ title, current, prior, currentDate, priorDate }: {
+    title: string;
+    current: MonthData | null | undefined;
+    prior: MonthData | null | undefined;
+    currentDate: Dayjs;
+    priorDate: Dayjs;
+}) {
+    const periods = [
+        { date: priorDate, cutoff: partialCutoff(priorDate, prior?.dayCount) },
+        { date: currentDate, cutoff: partialCutoff(currentDate, current?.dayCount) },
+    ];
+    const measures = [
+        { label: 'Income', current: current?.totalIncome, prior: prior?.totalIncome },
+        { label: 'Expenses', current: current?.totalSpent, prior: prior?.totalSpent },
+    ];
+
+    return (
+        <Panel title={title}>
+            <Box sx={{ overflowX: 'auto' }}>
+                <Table size="small" aria-label={title} sx={{
+                    minWidth: 260, fontVariantNumeric: 'tabular-nums',
+                    '& .MuiTableCell-root': { px: 0.75, py: 1, borderColor: 'divider' },
+                    '& tbody tr:last-child > *': { borderBottom: 0 },
+                }}>
+                    <TableHead>
+                        <TableRow>
+                            <TableCell scope="col">Measure</TableCell>
+                            {periods.map(({ date, cutoff }) => (
+                                <TableCell key={date.valueOf()} scope="col" align="right">
+                                    {date.format('MMM YYYY')}
+                                    {cutoff && <Typography component="span" variant="caption" color="text.secondary" display="block">
+                                        Through {cutoff}
+                                    </Typography>}
+                                </TableCell>
+                            ))}
+                            <TableCell scope="col" align="right">Change</TableCell>
+                        </TableRow>
+                    </TableHead>
+                    <TableBody>
+                        {measures.map(({ label, current, prior }) => {
+                            const change = current === undefined || prior === undefined ? null : Math.round((current - prior) * 100) / 100;
+                            return (
+                                <TableRow key={label}>
+                                    <TableCell component="th" scope="row" sx={{ fontWeight: 600 }}>{label}</TableCell>
+                                    <TableCell align="right" sx={{ color: prior === undefined ? 'text.secondary' : 'text.primary' }}>
+                                        {prior === undefined ? 'No data' : currency.format(prior)}
+                                    </TableCell>
+                                    <TableCell align="right" sx={{ color: current === undefined ? 'text.secondary' : 'text.primary' }}>
+                                        {current === undefined ? 'No data' : currency.format(current)}
+                                    </TableCell>
+                                    <TableCell align="right" sx={{ fontWeight: 700, color: change === null ? 'text.secondary' : 'text.primary' }}>
+                                        {change === null ? '—' : `${change > 0 ? '+' : ''}${currency.format(change)}`}
+                                    </TableCell>
+                                </TableRow>
+                            );
+                        })}
+                    </TableBody>
+                </Table>
             </Box>
-        );
+        </Panel>
+    );
+}
+
+const monthOffsets = [0, 1, 2, 12];
+
+function TrendsTab() {
+    const { budgetID, month, year } = useTableStore(s => s.currentBudgetAndMonth);
+    const [loading, setLoading] = React.useState(true);
+    const [loadFailed, setLoadFailed] = React.useState(false);
+    const [monthsData, setMonthsData] = React.useState<(MonthData | null)[]>([]);
+
+    React.useEffect(() => {
+        let active = true;
+        const current = reportMonth(month, year);
+        const today = dayjs();
+        setLoading(true);
+        setLoadFailed(false);
+        const requests = budgetID && current.isValid()
+            ? monthOffsets.map(offset => fetchMonthData(budgetID, current.subtract(offset, 'month'), today))
+            : [];
+        Promise.all(requests)
+            .then(data => { if (active) setMonthsData(data); })
+            .catch(error => {
+                if (!active) return;
+                console.error('Error fetching trend data:', error);
+                setLoadFailed(true);
+            })
+            .finally(() => { if (active) setLoading(false); });
+        return () => { active = false; };
+    }, [budgetID, month, year]);
+
+    if (loading) {
+        return <Typography role="status" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>Loading trends…</Typography>;
+    }
+    if (loadFailed) {
+        return <Alert severity="error">Historical data could not be loaded.</Alert>;
     }
 
-    const currentDate = dayjs(`${currentBudget.month} 1, ${currentBudget.year}`);
-    const thisMonth = monthsData.find(m => m.month === currentDate.format('MMMM') && m.year === currentDate.year());
-    const lastMonth = monthsData.find(m => m.month === currentDate.subtract(1, 'month').format('MMMM') && m.year === currentDate.subtract(1, 'month').year());
-    const twoMonthsAgo = monthsData.find(m => m.month === currentDate.subtract(2, 'month').format('MMMM') && m.year === currentDate.subtract(2, 'month').year());
-    const oneYearAgo = monthsData.find(m => m.month === currentDate.subtract(12, 'month').format('MMMM') && m.year === currentDate.subtract(12, 'month').year());
+    const currentDate = reportMonth(month, year);
+    const [thisMonth, lastMonth, twoMonthsAgo, oneYearAgo] = monthsData;
+    const comparisons = [
+        { title: 'Month over month', prior: lastMonth, date: currentDate.subtract(1, 'month') },
+        { title: 'Year over year', prior: oneYearAgo, date: currentDate.subtract(12, 'month') },
+    ].filter(({ prior }) => thisMonth || prior);
 
-    // Month vs Last Month comparison chart
-    const vsLastMonthData = [
-        { name: currentDate.subtract(1, 'month').format('MMM YYYY'), Income: lastMonth?.totalIncome || 0, Expenses: lastMonth?.totalSpent || 0 },
-        { name: currentDate.format('MMM YYYY'), Income: thisMonth?.totalIncome || 0, Expenses: thisMonth?.totalSpent || 0 },
-    ];
-
-    // Month vs 1 Year Ago comparison chart
-    const vsYearAgoData = [
-        { name: currentDate.subtract(12, 'month').format('MMM YYYY'), Income: oneYearAgo?.totalIncome || 0, Expenses: oneYearAgo?.totalSpent || 0 },
-        { name: currentDate.format('MMM YYYY'), Income: thisMonth?.totalIncome || 0, Expenses: thisMonth?.totalSpent || 0 },
-    ];
-
-    // Category spending over past 3 months (keyed by category name)
+    const categoryMonths = [twoMonthsAgo, lastMonth, thisMonth];
     const allCategoryNames = new Set<string>();
-    [twoMonthsAgo, lastMonth, thisMonth].forEach(m => {
-        m?.categorySpending.forEach((_, name) => allCategoryNames.add(name));
-    });
-
-    const categoryTrendData = [
-        { month: currentDate.subtract(2, 'month').format('MMM'), ...Object.fromEntries([...allCategoryNames].map(name => [name, twoMonthsAgo?.categorySpending.get(name) || 0])) },
-        { month: currentDate.subtract(1, 'month').format('MMM'), ...Object.fromEntries([...allCategoryNames].map(name => [name, lastMonth?.categorySpending.get(name) || 0])) },
-        { month: currentDate.format('MMM'), ...Object.fromEntries([...allCategoryNames].map(name => [name, thisMonth?.categorySpending.get(name) || 0])) },
-    ];
+    categoryMonths.forEach(month => month?.categorySpending.forEach((_, name) => allCategoryNames.add(name)));
 
     // Generate insight text for categories
     const categoryInsights: { name: string; change: number; direction: 'up' | 'down' | 'same' }[] = [];
@@ -514,208 +488,91 @@ function TrendsTab() {
         .sort((a, b) => b.total - a.total)
         .slice(0, 6);
 
-    const hasVsLastMonth = (lastMonth?.totalSpent || 0) > 0 || (lastMonth?.totalIncome || 0) > 0 || (thisMonth?.totalSpent || 0) > 0 || (thisMonth?.totalIncome || 0) > 0;
-    const hasVsYearAgo = (oneYearAgo?.totalSpent || 0) > 0 || (oneYearAgo?.totalIncome || 0) > 0 || (thisMonth?.totalSpent || 0) > 0 || (thisMonth?.totalIncome || 0) > 0;
-    const hasCategoryTrend = topCategories.length > 0;
+    const categoryDates = [2, 1, 0].map(offset => currentDate.subtract(offset, 'month'));
+    const paceColors = [chartColors[4], chartColors[1], chartColors[0]];
+    const paceMonths = categoryMonths.flatMap((month, index) => month ? [{
+        date: categoryDates[index], color: paceColors[index], month,
+    }] : []);
+    const paceDayCount = Math.max(0, ...paceMonths.map(({ date }) => date.daysInMonth()));
+    const paceDays = Array.from({ length: paceDayCount }, (_, index) => index + 1);
+    const paceSeries = paceMonths.map(({ date, color, month }) => ({
+        name: date.format('MMM YYYY'),
+        color,
+        values: cumulativeSpending(month.dailySpending, month.dayCount, paceDayCount),
+    }));
+    const partialThrough = partialCutoff(currentDate, thisMonth?.dayCount);
 
-    if (!hasVsLastMonth && !hasVsYearAgo && !hasCategoryTrend) {
+    if (!comparisons.length && !topCategories.length) {
         return (
-            <Box display='flex' justifyContent='center' py={4}>
-                <Typography color='text.secondary'>Not enough historical data to show trends yet.</Typography>
-            </Box>
+            <Paper variant="outlined" sx={{ borderRadius: 3 }}>
+                <EmptyState icon={<AssessmentOutlinedIcon />} title="No historical trends yet"
+                    description="Historical comparisons appear as you record income and expenses in your budget categories." />
+            </Paper>
         );
     }
 
     return (
-        <Grid container spacing={2} sx={{ maxWidth: { xs: 500, md: 1040 }, width: '100%' }}>
-            {/* This Month vs Last Month */}
-            {hasVsLastMonth && (
-                <Grid size={{ xs: 12, md: 6 }}>
-                    <Paper elevation={4} sx={{ borderRadius: 3, p: 2 }}>
-                        <Typography textAlign='center' color='text.secondary' variant='h6' sx={{ fontWeight: '600', mb: 1 }}>
-                            This Month vs Last Month
-                        </Typography>
-                        <ResponsiveContainer width="100%" height={220}>
-                            <BarChart data={vsLastMonthData} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
-                                <XAxis dataKey="name" tick={{ fill: textColor, fontSize: 12 }} />
-                                <YAxis tick={{ fill: textColor, fontSize: 12 }} tickFormatter={(v) => `$${v}`} />
-                                <Tooltip formatter={(val) => formatter.format(Number(val))} {...tooltipStyle} />
-                                <Legend />
-                                <Bar dataKey="Income" fill="#6bbf8a" radius={[4, 4, 0, 0]} />
-                                <Bar dataKey="Expenses" fill="#e07b7b" radius={[4, 4, 0, 0]} />
-                            </BarChart>
-                        </ResponsiveContainer>
-                        {lastMonth && thisMonth && lastMonth.totalSpent > 0 && (
-                            <Box sx={{ mt: 1, display: 'flex', justifyContent: 'center', gap: 1, flexWrap: 'wrap' }}>
-                                <Chip
-                                    size="small"
-                                    icon={thisMonth.totalSpent > lastMonth.totalSpent ? <TrendingUpIcon /> : <TrendingDownIcon />}
-                                    label={`Expenses ${thisMonth.totalSpent > lastMonth.totalSpent ? '+' : ''}${formatter.format(thisMonth.totalSpent - lastMonth.totalSpent)}`}
-                                    color={thisMonth.totalSpent > lastMonth.totalSpent ? 'warning' : 'success'}
-                                    variant="outlined"
-                                />
-                                {lastMonth.totalIncome > 0 && (
-                                    <Chip
-                                        size="small"
-                                        icon={thisMonth.totalIncome >= lastMonth.totalIncome ? <TrendingUpIcon /> : <TrendingDownIcon />}
-                                        label={`Income ${thisMonth.totalIncome >= lastMonth.totalIncome ? '+' : ''}${formatter.format(thisMonth.totalIncome - lastMonth.totalIncome)}`}
-                                        color={thisMonth.totalIncome >= lastMonth.totalIncome ? 'success' : 'warning'}
-                                        variant="outlined"
-                                    />
-                                )}
-                            </Box>
-                        )}
-                    </Paper>
-                </Grid>
+        <Stack spacing={3}>
+            {comparisons.length > 0 && (
+                <Box>
+                    <SectionHeading>Income and expenses</SectionHeading>
+                    <Box sx={panelGrid}>
+                        {comparisons.map(({ title, prior, date }) => (
+                            <ComparisonPanel key={title} title={title} current={thisMonth} prior={prior}
+                                currentDate={currentDate} priorDate={date} />
+                        ))}
+                    </Box>
+                </Box>
             )}
-
-            {/* This Month vs 1 Year Ago */}
-            {hasVsYearAgo && (
-                <Grid size={{ xs: 12, md: 6 }}>
-                    <Paper elevation={4} sx={{ borderRadius: 3, p: 2 }}>
-                        <Typography textAlign='center' color='text.secondary' variant='h6' sx={{ fontWeight: '600', mb: 1 }}>
-                            This Month vs 1 Year Ago
-                        </Typography>
-                        <ResponsiveContainer width="100%" height={220}>
-                            <BarChart data={vsYearAgoData} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
-                                <XAxis dataKey="name" tick={{ fill: textColor, fontSize: 12 }} />
-                                <YAxis tick={{ fill: textColor, fontSize: 12 }} tickFormatter={(v) => `$${v}`} />
-                                <Tooltip formatter={(val) => formatter.format(Number(val))} {...tooltipStyle} />
-                                <Legend />
-                                <Bar dataKey="Income" fill="#6bbf8a" radius={[4, 4, 0, 0]} />
-                                <Bar dataKey="Expenses" fill="#e07b7b" radius={[4, 4, 0, 0]} />
-                            </BarChart>
-                        </ResponsiveContainer>
-                        {oneYearAgo && thisMonth && oneYearAgo.totalSpent > 0 && (
-                            <Box sx={{ mt: 1, display: 'flex', justifyContent: 'center', gap: 1, flexWrap: 'wrap' }}>
-                                <Chip
-                                    size="small"
-                                    icon={thisMonth.totalSpent > oneYearAgo.totalSpent ? <TrendingUpIcon /> : <TrendingDownIcon />}
-                                    label={`Expenses ${thisMonth.totalSpent > oneYearAgo.totalSpent ? '+' : ''}${formatter.format(thisMonth.totalSpent - oneYearAgo.totalSpent)}`}
-                                    color={thisMonth.totalSpent > oneYearAgo.totalSpent ? 'warning' : 'success'}
-                                    variant="outlined"
-                                />
-                                {oneYearAgo.totalIncome > 0 && (
-                                    <Chip
-                                        size="small"
-                                        icon={thisMonth.totalIncome >= oneYearAgo.totalIncome ? <TrendingUpIcon /> : <TrendingDownIcon />}
-                                        label={`Income ${thisMonth.totalIncome >= oneYearAgo.totalIncome ? '+' : ''}${formatter.format(thisMonth.totalIncome - oneYearAgo.totalIncome)}`}
-                                        color={thisMonth.totalIncome >= oneYearAgo.totalIncome ? 'success' : 'warning'}
-                                        variant="outlined"
-                                    />
-                                )}
-                            </Box>
-                        )}
-                    </Paper>
-                </Grid>
-            )}
-
-            {/* Category Spending Trend (3 months) */}
-            {hasCategoryTrend && (
-                <Grid size={{ xs: 12 }}>
-                    <Paper elevation={4} sx={{ borderRadius: 3, p: 2 }}>
-                        <Typography textAlign='center' color='text.secondary' variant='h6' sx={{ fontWeight: '600', mb: 1 }}>
-                            Category Spending (Past 3 Months)
-                        </Typography>
-                        <ResponsiveContainer width="100%" height={280}>
-                            <LineChart data={categoryTrendData} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
-                                <XAxis dataKey="month" tick={{ fill: textColor, fontSize: 12 }} />
-                                <YAxis tick={{ fill: textColor, fontSize: 12 }} tickFormatter={(v) => `$${v}`} />
-                                <Tooltip formatter={(val) => formatter.format(Number(val))} {...tooltipStyle} />
-                                <Legend />
-                                {topCategories.map((cat, i) => (
-                                    <Line
-                                        key={cat.name}
-                                        type="monotone"
-                                        dataKey={cat.name}
-                                        stroke={COLORS[i % COLORS.length]}
-                                        strokeWidth={2}
-                                        dot={{ r: 4 }}
-                                    />
-                                ))}
-                            </LineChart>
-                        </ResponsiveContainer>
-
-                        {/* Category insights */}
-                        {categoryInsights.length > 0 && (
-                            <Box sx={{ mt: 2 }}>
-                                <Typography variant='subtitle2' color='text.secondary' sx={{ mb: 1, fontWeight: 600 }}>
-                                    Insights
-                                </Typography>
-                                {categoryInsights.slice(0, 5).map((insight) => (
-                                    <Box key={insight.name} display='flex' alignItems='center' gap={1} sx={{ my: 0.5 }}>
-                                        {insight.direction === 'up'
-                                            ? <TrendingUpIcon fontSize='small' color='warning' />
-                                            : <TrendingDownIcon fontSize='small' color='success' />
-                                        }
-                                        <Typography variant='body2' color='text.secondary'>
-                                            You spent <strong>{formatter.format(Math.abs(insight.change))} {insight.direction === 'up' ? 'more' : 'less'}</strong> on <strong>{insight.name}</strong> this month than last month
-                                        </Typography>
+            {topCategories.length > 0 && (
+                <Box>
+                    <SectionHeading>Spending trends</SectionHeading>
+                    <Stack spacing={2}>
+                        <Panel title="Category spending" detail={partialThrough
+                            ? `Top categories across the past three months · current month through ${partialThrough}`
+                            : 'Top categories across the past three months'}>
+                            <SeriesChart label="Category spending over three months" kind="line" height={260}
+                                categories={categoryDates.map(date => date.format('MMM'))}
+                                series={topCategories.map(({ name }, index) => ({
+                                    name,
+                                    color: chartColors[index % chartColors.length],
+                                    values: categoryMonths.map(month => month ? (month.categorySpending.get(name) ?? 0) : null),
+                                }))} />
+                            {categoryInsights.length > 0 && (
+                                <Box sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
+                                    <Typography component="h4" variant="subtitle2" fontWeight={700} sx={{ mb: 0.75 }}>
+                                        Changes from last month
+                                    </Typography>
+                                    <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.75 }}>
+                                        {categoryInsights.slice(0, 5).map(({ name, change, direction }) => (
+                                            <Box component="li" key={name} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                {direction === 'up'
+                                                    ? <TrendingUpIcon fontSize="small" color="warning" />
+                                                    : <TrendingDownIcon fontSize="small" color="success" />}
+                                                <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
+                                                    <strong>{name}</strong> · {currency.format(Math.abs(change))} {direction === 'up' ? 'more' : 'less'}
+                                                </Typography>
+                                            </Box>
+                                        ))}
                                     </Box>
-                                ))}
-                            </Box>
+                                </Box>
+                            )}
+                        </Panel>
+                        {paceSeries.length >= 2 && (
+                            <Panel title="Spending pace" detail={partialThrough
+                                ? `Cumulative expenses by day · current month through ${partialThrough}`
+                                : 'Cumulative expenses by day of the month'}>
+                                <SeriesChart label="Cumulative spending pace by month" kind="line" stepped height={260}
+                                    categories={paceDays} series={paceSeries} />
+                            </Panel>
                         )}
-                    </Paper>
-                </Grid>
+                    </Stack>
+                </Box>
             )}
-
-            {/* Spending Pace Comparison */}
-            {(() => {
-                // Build cumulative spending by day-of-month for up to 3 months
-                const paceMonths = [twoMonthsAgo, lastMonth, thisMonth].filter(m => m && m.dailySpending.size > 0);
-                if (paceMonths.length < 2) return null;
-                const maxDay = Math.max(...paceMonths.map(m => Math.max(...Array.from(m!.dailySpending.keys()))));
-                const paceData = Array.from({ length: maxDay }, (_, i) => {
-                    const day = i + 1;
-                    const entry: any = { day };
-                    paceMonths.forEach(m => {
-                        // Find the cumulative value at or before this day
-                        let val = 0;
-                        for (let d = day; d >= 1; d--) {
-                            if (m!.dailySpending.has(d)) { val = m!.dailySpending.get(d)!; break; }
-                        }
-                        entry[`${m!.month.slice(0, 3)} ${m!.year}`] = val;
-                    });
-                    return entry;
-                });
-                const paceColors = ['#9b7fd4', '#D6A058', '#4c809e'];
-                return (
-                    <Grid size={{ xs: 12 }}>
-                        <Paper elevation={4} sx={{ borderRadius: 3, p: 2 }}>
-                            <Typography textAlign='center' color='text.secondary' variant='h6' sx={{ fontWeight: '600', mb: 1 }}>
-                                Spending Pace Comparison
-                            </Typography>
-                            <ResponsiveContainer width="100%" height={280}>
-                                <LineChart data={paceData} margin={{ top: 5, right: 10, left: 0, bottom: 5 }}>
-                                    <CartesianGrid strokeDasharray="3 3" stroke={theme.palette.divider} />
-                                    <XAxis dataKey="day" tick={{ fill: textColor, fontSize: 12 }} label={{ value: 'Day of Month', position: 'insideBottom', offset: -2, fill: textColor, fontSize: 11 }} />
-                                    <YAxis tick={{ fill: textColor, fontSize: 12 }} tickFormatter={(v) => `$${v}`} />
-                                    <Tooltip formatter={(val) => formatter.format(Number(val))} {...tooltipStyle} />
-                                    <Legend />
-                                    {paceMonths.map((m, i) => (
-                                        <Line
-                                            key={`${m!.month}-${m!.year}`}
-                                            type="monotone"
-                                            dataKey={`${m!.month.slice(0, 3)} ${m!.year}`}
-                                            stroke={paceColors[i % paceColors.length]}
-                                            strokeWidth={2}
-                                            dot={false}
-                                        />
-                                    ))}
-                                </LineChart>
-                            </ResponsiveContainer>
-                        </Paper>
-                    </Grid>
-                );
-            })()}
-        </Grid>
+        </Stack>
     );
 }
 
-// --- Main Page ---
 export default function AnalyticsPage() {
     const [tab, setTab] = React.useState(0);
     const { subscriptionState } = useEntitlement();
@@ -724,33 +581,23 @@ export default function AnalyticsPage() {
     React.useEffect(() => { window.scrollTo(0, 0); }, []);
 
     return (
-        <Box display='flex' flexDirection='column' alignItems='center' sx={{ width: '100%' }}>
-            <Tabs
-                value={tab}
-                onChange={(_, v) => setTab(v)}
-                sx={{ mb: 2 }}
-            >
-                <Tab label="This Month" />
-                <Tab label="Trends" icon={!hasPro ? <LockIcon fontSize="small" /> : undefined} iconPosition="end" />
+        <Box sx={{ width: '100%', mx: 'auto', maxWidth: 680, [desktopLayoutQuery]: { maxWidth: 'none' } }}>
+            <Tabs value={tab} onChange={(_, next) => setTab(next)} aria-label="Analytics reports"
+                sx={{ mb: 2.5, borderBottom: 1, borderColor: 'divider' }}>
+                <Tab label="This month" id="analytics-month-tab" aria-controls="analytics-month" />
+                <Tab label="Trends" id="analytics-trends-tab" aria-controls="analytics-trends"
+                    icon={!hasPro ? <LockIcon fontSize="small" /> : undefined} iconPosition="end" />
             </Tabs>
 
-            {tab === 0 && <ThisMonthTab hasPro={hasPro} />}
-            {tab === 1 && (
-                hasPro ? (
-                    <TrendsTab />
-                ) : (
-                    <Paper elevation={4} sx={{ borderRadius: 3, p: 4, maxWidth: 400, textAlign: 'center' }}>
-                        <LockIcon sx={{ fontSize: 48, color: 'text.disabled', mb: 1 }} />
-                        <Typography variant="h6" color="text.secondary" gutterBottom>
-                            Trends is a Pro feature
-                        </Typography>
-                        <Typography variant="body2" color="text.secondary">
-                            Upgrade to Pro to unlock historical spending trends, month-over-month comparisons, and category insights.
-                        </Typography>
-                        <Chip label="Pro" size="small" variant="outlined" sx={{ mt: 2 }} />
-                    </Paper>
-                )
-            )}
+            <Box role="tabpanel" id="analytics-month" aria-labelledby="analytics-month-tab" hidden={tab !== 0}>
+                {tab === 0 && <ThisMonthTab hasPro={hasPro} />}
+            </Box>
+            <Box role="tabpanel" id="analytics-trends" aria-labelledby="analytics-trends-tab" hidden={tab !== 1}>
+                {tab === 1 && (hasPro ? <TrendsTab /> : (
+                    <LockedAnalytics title="Trends is a Pro feature"
+                        description="Upgrade to Pro for historical spending trends and month-over-month comparisons." />
+                ))}
+            </Box>
         </Box>
     );
 }
