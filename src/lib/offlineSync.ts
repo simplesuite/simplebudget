@@ -7,6 +7,7 @@
 import { supabase, SUPABASE_URL, SUPABASE_KEY } from './supabase';
 import { getAll, dequeue, pendingCount, enqueue, PendingTransaction } from './offlineQueue';
 import { useOfflineStore } from '../store/offlineStore';
+import { invalidateTrends } from './trendsQueryClient';
 import { ensureSession } from '../components/extras/ensureSession';
 
 let syncInProgress = false;
@@ -102,6 +103,7 @@ export async function syncPendingTransactions(): Promise<{ synced: number; faile
 
     let synced = 0;
     let failed = 0;
+    const affectedBudgets = new Set<string>();
 
     try {
         await withTimeout(ensureSession(), NETWORK_TIMEOUT);
@@ -120,6 +122,7 @@ export async function syncPendingTransactions(): Promise<{ synced: number; faile
                 if (result.error) {
                     // If it's a duplicate key error, the transaction already exists — remove from queue
                     if (result.error.code === '23505') {
+                        if (transaction.categoryID) affectedBudgets.add(transaction.budgetID);
                         await dequeue(transaction.recordID);
                         synced++;
                     } else {
@@ -127,6 +130,7 @@ export async function syncPendingTransactions(): Promise<{ synced: number; faile
                         console.error('Offline sync failed for', transaction.recordID, result.error.message);
                     }
                 } else {
+                    if (transaction.categoryID) affectedBudgets.add(transaction.budgetID);
                     await dequeue(transaction.recordID);
                     synced++;
                 }
@@ -140,6 +144,7 @@ export async function syncPendingTransactions(): Promise<{ synced: number; faile
         console.error('Offline sync error:', err);
     } finally {
         syncInProgress = false;
+        affectedBudgets.forEach(invalidateTrends);
         useOfflineStore.getState().setIsSyncing(false);
         // Update pending count
         const count = await pendingCount();
@@ -190,6 +195,7 @@ async function syncSingleTransaction(transaction: Omit<PendingTransaction, '_que
 
         if (!result.error || result.error.code === '23505') {
             // Success or duplicate — remove from queue
+            if (transaction.categoryID) invalidateTrends(transaction.budgetID);
             await dequeue(transaction.recordID);
             const count = await pendingCount();
             useOfflineStore.getState().setPendingCount(count);

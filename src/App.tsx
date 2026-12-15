@@ -17,6 +17,8 @@ import { useModalStore } from "./store/modalStore";
 import AppToolbar from './components/subcomponents/AppToolbar'
 import Toolbar from '@mui/material/Toolbar';
 import Typography from '@mui/material/Typography';
+import type { Session } from '@supabase/supabase-js';
+import { trendsQueryClient } from './lib/trendsQueryClient';
 import { Navigate, Outlet } from "react-router-dom";
 import Snackbar from '@mui/material/Snackbar';
 import MuiAlert, { AlertProps } from '@mui/material/Alert';
@@ -97,11 +99,28 @@ export default function App() {
   const [authChecked, setAuthChecked] = React.useState(() => hasSupabaseSession())
   const [isAuthenticated, setIsAuthenticated] = React.useState(() => hasSupabaseSession())
 
+  const [accountID, setAccountID] = React.useState<string>();
+
+  // The Trends cache follows the authenticated session, including account switches.
+  React.useEffect(() => {
+    if (accountID) return () => {
+      trendsQueryClient.removeQueries({ predicate: query => query.queryKey[2] === accountID });
+    };
+  }, [accountID]);
+
   // Listen for auth state changes to handle login/logout properly
   React.useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+    const updateAuth = (session: Session | null) => {
+      setAccountID(session?.user.id);
       setIsAuthenticated(!!session);
       setAuthChecked(true);
+    };
+    let active = true;
+    let receivedAuthEvent = false;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (!active) return;
+      receivedAuthEvent = true;
+      updateAuth(session);
 
       // When a user confirms email and lands here, ensure public.users record exists
       if (session?.user && !currentUserInfo.recordID) {
@@ -110,10 +129,12 @@ export default function App() {
     });
     // Also check current session on mount
     supabase.auth.getSession().then(({ data: { session } }) => {
-      setIsAuthenticated(!!session);
-      setAuthChecked(true);
+      if (active && !receivedAuthEvent) updateAuth(session);
     });
-    return () => subscription.unsubscribe();
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   // Initialize offline sync listeners
@@ -343,7 +364,7 @@ export default function App() {
                 </Box>
               )}
               {!desktop && !isPwa && <Toolbar />}
-              <Outlet />
+              <Outlet context={accountID} />
             </Box>
           </Box>
           {!desktop && <FloatingTabBar unCategorized={uncategorized} />}

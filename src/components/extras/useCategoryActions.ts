@@ -1,3 +1,4 @@
+import { invalidateTrends } from '../../lib/trendsQueryClient';
 import { useGlobalStore } from "../../store/globalStore";
 import { useModalStore } from "../../store/modalStore";
 import { useTableStore } from "../../store/tableStore";
@@ -145,6 +146,8 @@ export default function useCategoryActions() {
         } catch (err: any) {
             setLoadingOpen(false);
             return err.message || 'Network error — try again when online';
+        } finally {
+            invalidateTrends(currentSection?.budgetID);
         }
     }
 
@@ -171,6 +174,7 @@ export default function useCategoryActions() {
                     ? { ...obj, categoryName: name, amount: Number(amount), ...(categoryNote !== undefined && { categoryNote }) }
                     : obj
             ));
+            if (name !== currentCategory?.categoryName) invalidateTrends(currentSection?.budgetID);
             setLoadingOpen(false);
             setSnackSev('success');
             setSnackText('Category updated!');

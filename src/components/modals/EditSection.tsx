@@ -1,3 +1,4 @@
+import { invalidateTrends } from '../../lib/trendsQueryClient';
 import React from 'react';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
@@ -131,6 +132,8 @@ export default function EditSection() {
         } catch (err: any) {
             setLoadingOpen(false)
             setErrorText(err.message || 'Network error — try again when online')
+        } finally {
+            invalidateTrends(currentSectionDetails?.budgetID);
         }
     }
     const verifyInputs = () => {
@@ -170,6 +173,7 @@ export default function EditSection() {
                 });
                 setLoadingOpen(false)
                 setSectionsArray(newArr);
+                if (sectionType !== currentSectionDetails?.sectionType) invalidateTrends(currentSectionDetails?.budgetID);
                 setOpenEditSection(false)
                 setSnackSev('success')
                 setSnackText('Section updated!')

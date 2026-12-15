@@ -13,6 +13,7 @@
     "@mui/system": "^7.3.9",
     "@mui/x-date-pickers": "^8.27.2",
     "@supabase/supabase-js": "^2.47.10",
+    "@tanstack/react-query": "^5.108.4",
     "dayjs": "^1.11.13",
     "echarts": "^6.1.0",
     "html5-qrcode": "^2.3.8",

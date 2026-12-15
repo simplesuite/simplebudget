@@ -1,3 +1,4 @@
+import { invalidateTrends } from '../../lib/trendsQueryClient';
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
 import { Link as RouterLink } from 'react-router-dom';
@@ -34,6 +35,7 @@ export default function AppToolbar({ onAddTransaction }: AppToolbarProps) {
     async function handleRefresh() {
         // Soft in-app re-fetch instead of a jarring full-page reload.
         if (currentBudget?.budgetID) {
+            invalidateTrends(currentBudget.budgetID);
             grabBudgetData(currentBudget.budgetID, currentBudget.year, currentBudget.month);
         } else {
             window.location.reload();

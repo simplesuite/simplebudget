@@ -24,7 +24,11 @@ import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import { useModalStore } from '../store/modalStore';
-import { supabase } from '../lib/supabase';
+import { SUPABASE_URL } from '../lib/supabase';
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { useOutletContext } from 'react-router-dom';
+import { fetchTrendReport, type MonthData } from '../lib/trendReports';
+import { trendsQueryClient } from '../lib/trendsQueryClient';
 import { useEntitlement } from '../lib/checkout';
 import { chartColors, currency, SeriesChart } from './subcomponents/AnalyticsCharts';
 import EmptyState from './subcomponents/EmptyState';
@@ -288,76 +292,6 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
     );
 }
 
-interface MonthData {
-    dayCount: number;
-    totalSpent: number;
-    totalIncome: number;
-    categorySpending: Map<string, number>;
-    dailySpending: Map<number, number>;
-}
-
-async function fetchMonthData(budgetID: string, month: Dayjs, today: Dayjs): Promise<MonthData | null> {
-    const dayCount = observedDays(month, today);
-    if (!dayCount) return null;
-
-    const { data: sections, error: sectionsError } = await supabase
-        .from('sections')
-        .select('recordID, sectionType')
-        .eq('budgetID', budgetID)
-        .eq('sectionMonth', month.format('MMMM'))
-        .eq('sectionYear', month.year());
-    if (sectionsError) throw sectionsError;
-    if (!sections.length) return null;
-
-    const { data: categories, error: categoriesError } = await supabase
-        .from('categories')
-        .select('recordID, categoryName, sectionID')
-        .in('sectionID', sections.map(section => section.recordID));
-    if (categoriesError) throw categoriesError;
-    if (!categories.length) return null;
-
-    const { data: transactions, error: transactionsError } = await supabase
-        .from('transactions')
-        .select('amount, categoryID, transactionDate, transactionType')
-        .in('categoryID', categories.map(category => category.recordID));
-    if (transactionsError) throw transactionsError;
-
-    const sectionTypes = new Map(sections.map(section => [section.recordID, section.sectionType]));
-    const categoriesByID = new Map(categories.map(category => [category.recordID, category]));
-    const categorySpending = new Map<string, number>();
-    const dailySpending = new Map<number, number>();
-    let totalSpent = 0;
-    let totalIncome = 0;
-    let hasRecords = false;
-
-    for (const transaction of transactions) {
-        const date = dayjs(transaction.transactionDate);
-        if (!date.isSame(month, 'month') || date.date() > dayCount) continue;
-        const category = categoriesByID.get(transaction.categoryID);
-        if (!category || sectionTypes.get(category.sectionID) !== transaction.transactionType) continue;
-
-        const amount = Number(transaction.amount);
-        if (transaction.transactionType === 'expense') {
-            const name = category.categoryName || 'Unknown';
-            totalSpent += amount;
-            categorySpending.set(name, (categorySpending.get(name) ?? 0) + amount);
-            dailySpending.set(date.date(), (dailySpending.get(date.date()) ?? 0) + amount);
-            hasRecords = true;
-        } else if (transaction.transactionType === 'income') {
-            totalIncome += amount;
-            hasRecords = true;
-        }
-    }
-
-    return hasRecords ? {
-        dayCount,
-        totalSpent: Math.round(totalSpent * 100) / 100,
-        totalIncome: Math.round(totalIncome * 100) / 100,
-        categorySpending,
-        dailySpending,
-    } : null;
-}
-
 function ComparisonPanel({ title, current, prior, currentDate, priorDate }: {
     title: string;
     current: MonthData | null | undefined;
@@ -421,8 +355,6 @@ function ComparisonPanel({ title, current, prior, currentDate, priorDate }: {
     );
 }
 
-const monthOffsets = [0, 1, 2, 12];
-
 function TrendsSkeleton() {
     return (
         <Box role="status">
@@ -478,39 +410,29 @@ function TrendsSkeleton() {
 
 function TrendsTab() {
     const { budgetID, month, year } = useTableStore(s => s.currentBudgetAndMonth);
-    const [loading, setLoading] = React.useState(true);
-    const [loadFailed, setLoadFailed] = React.useState(false);
-    const [monthsData, setMonthsData] = React.useState<(MonthData | null)[]>([]);
+    const accountID = useOutletContext<string | undefined>();
+    const currentDate = reportMonth(month, year);
+    const today = dayjs();
+    const enabled = Boolean(accountID && budgetID && currentDate.isValid());
+    const { data: monthsData, isPending, isError, isPaused } = useQuery({
+        queryKey: ['trends', budgetID, accountID, SUPABASE_URL, year, month, today.format('YYYY-MM-DD')],
+        queryFn: ({ signal }) => fetchTrendReport(budgetID, currentDate, today, signal),
+        enabled,
+        // Monthly summaries contain Maps for the charts and category breakdowns.
+        structuralSharing: false,
+    });
 
-    React.useEffect(() => {
-        let active = true;
-        const current = reportMonth(month, year);
-        const today = dayjs();
-        setLoading(true);
-        setLoadFailed(false);
-        const requests = budgetID && current.isValid()
-            ? monthOffsets.map(offset => fetchMonthData(budgetID, current.subtract(offset, 'month'), today))
-            : [];
-        Promise.all(requests)
-            .then(data => { if (active) setMonthsData(data); })
-            .catch(error => {
-                if (!active) return;
-                console.error('Error fetching trend data:', error);
-                setLoadFailed(true);
-            })
-            .finally(() => { if (active) setLoading(false); });
-        return () => { active = false; };
-    }, [budgetID, month, year]);
-
-    if (loading) {
+    if (!monthsData && isPaused) {
+        return <Alert severity="info">Connect to the internet to load historical trends.</Alert>;
+    }
+    if (!monthsData && (!accountID || (enabled && isPending))) {
         return <TrendsSkeleton />;
     }
-    if (loadFailed) {
+    if (!monthsData && isError) {
         return <Alert severity="error">Historical data could not be loaded.</Alert>;
     }
 
-    const currentDate = reportMonth(month, year);
-    const [thisMonth, lastMonth, twoMonthsAgo, oneYearAgo] = monthsData;
+    const [thisMonth, lastMonth, twoMonthsAgo, oneYearAgo] = monthsData ?? [];
     const comparisons = [
         { title: 'Month over month', prior: lastMonth, date: currentDate.subtract(1, 'month') },
         { title: 'Year over year', prior: oneYearAgo, date: currentDate.subtract(12, 'month') },
@@ -567,6 +489,7 @@ function TrendsTab() {
 
     return (
         <Stack spacing={3}>
+            {isError && <Alert severity="warning">Trends could not be refreshed. Showing the last loaded report.</Alert>}
             {comparisons.length > 0 && (
                 <Box>
                     <SectionHeading>Income and expenses</SectionHeading>
@@ -647,7 +570,11 @@ export default function AnalyticsPage() {
                 {tab === 0 && <ThisMonthTab hasPro={hasPro} />}
             </Box>
             <Box role="tabpanel" id="analytics-trends" aria-labelledby="analytics-trends-tab" hidden={tab !== 1}>
-                {tab === 1 && (hasPro ? <TrendsTab /> : (
+                {tab === 1 && (hasPro ? (
+                    <QueryClientProvider client={trendsQueryClient}>
+                        <TrendsTab />
+                    </QueryClientProvider>
+                ) : (
                     <LockedAnalytics title="Trends is a Pro feature"
                         description="Upgrade to Pro for historical spending trends and month-over-month comparisons." />
                 ))}
