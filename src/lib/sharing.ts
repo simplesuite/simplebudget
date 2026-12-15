@@ -9,24 +9,27 @@ export async function searchUsers(
     currentUserID: string
 ): Promise<{ recordID: string; fullName: string; email: string }[]> {
     const trimmed = query.trim();
-    if (!trimmed) return [];
+    if (trimmed.length < 2 || trimmed.length > 254 || trimmed.includes('*')) return [];
 
-    const { data, error } = await supabase
+    const pattern = '%' + trimmed.replace(/[\\%_]/g, '\\$&') + '%';
+    const results = await Promise.all(['fullName', 'email'].map(column => supabase
         .from('users')
         .select('recordID, fullName, email')
         .neq('recordID', currentUserID)
-        .or(`fullName.ilike.%${trimmed}%,email.ilike.%${trimmed}%`)
-        .limit(10);
+        .ilike(column, pattern)
+        .limit(10)));
 
-    if (error || !data) {
-        return [];
+    const users = new Map<string, { recordID: string; fullName: string; email: string }>();
+    for (const { data } of results) {
+        for (const user of data ?? []) {
+            users.set(user.recordID, {
+                recordID: user.recordID,
+                fullName: user.fullName || '',
+                email: user.email || '',
+            });
+        }
     }
-
-    return data.map((u) => ({
-        recordID: u.recordID,
-        fullName: u.fullName || '',
-        email: u.email || '',
-    }));
+    return [...users.values()].slice(0, 10);
 }
 
 /**

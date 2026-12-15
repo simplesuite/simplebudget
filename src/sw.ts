@@ -80,23 +80,26 @@ self.addEventListener('push', (event: PushEvent) => {
 self.addEventListener('notificationclick', (event: NotificationEvent) => {
     event.notification.close();
 
-    // If the payload included a URL, navigate to it; otherwise open the app root
-    const targetUrl = (event.notification.data as { url?: string })?.url || '/';
+    const origin = self.location.origin;
+    const root = new URL('/', origin).href;
+    let targetUrl = root;
+    const requestedUrl = (event.notification.data as { url?: unknown })?.url;
+    if (typeof requestedUrl === 'string') {
+        try {
+            const url = new URL(requestedUrl, origin);
+            if (url.protocol === self.location.protocol && url.origin === origin) targetUrl = url.href;
+        } catch {
+            // Open the app root when the supplied URL is invalid.
+        }
+    }
 
-    event.waitUntil(
-        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
-            // Focus an existing tab if one is open
-            for (const client of windowClients) {
-                if (client.url.includes(self.location.origin) && 'focus' in client) {
-                    client.focus();
-                    if (targetUrl !== '/') {
-                        client.navigate(targetUrl);
-                    }
-                    return;
-                }
-            }
-            // Otherwise open a new window
-            return self.clients.openWindow(targetUrl);
-        })
-    );
+    event.waitUntil((async () => {
+        const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const client = windows.find(window => new URL(window.url).origin === origin);
+        if (client) {
+            const target = targetUrl === root ? client : await client.navigate(targetUrl);
+            if (target) return target.focus();
+        }
+        return self.clients.openWindow(targetUrl);
+    })());
 });

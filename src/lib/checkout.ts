@@ -68,6 +68,16 @@ export function useEntitlement() {
 
 // --- Checkout / Billing Portal ---
 
+function redirectToStripe(value: unknown, allowedHost: string) {
+    if (typeof value !== 'string') throw new Error('No Stripe URL returned from server');
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.hostname !== allowedHost || url.port || url.username || url.password) {
+        throw new Error('Unexpected Stripe redirect destination');
+    }
+    window.location.assign(url.href);
+}
+
+
 /**
  * Initiates a Stripe checkout session via the Supabase Edge Function
  * and redirects the user to the Stripe-hosted checkout page.
@@ -87,12 +97,7 @@ export async function redirectToCheckout(): Promise<void> {
         throw new Error(error.message || "Failed to create checkout session");
     }
 
-    if (!data?.url) {
-        throw new Error("No checkout URL returned from server");
-    }
-
-    // Redirect to Stripe checkout
-    window.location.href = data.url;
+    redirectToStripe(data?.url, 'checkout.stripe.com');
 }
 
 /**
@@ -113,10 +118,5 @@ export async function redirectToBillingPortal(): Promise<void> {
         throw new Error(error.message || "Failed to create billing portal session");
     }
 
-    if (!data?.url) {
-        throw new Error("No billing portal URL returned from server");
-    }
-
-    // Redirect to Stripe billing portal
-    window.location.href = data.url;
+    redirectToStripe(data?.url, 'billing.stripe.com');
 }

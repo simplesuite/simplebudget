@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getBudgetScope, readBudgetCache, writeBudgetCache } from '../lib/budgetScope';
 import { updateBudgetSession } from '../lib/budgetSession';
+import { encodeCsv } from '../lib/csv';
 import { useTableStore } from '../store/tableStore';
 
 describe('offline account isolation', () => {
@@ -44,5 +45,12 @@ describe('offline account isolation', () => {
         expect(readBudgetCache(first, 'snapshot')).toBeUndefined();
         setTransactions([{ title: 'Stale response' }]);
         expect(useTableStore.getState().transactions).toEqual([]);
+    });
+});
+
+describe('CSV exports', () => {
+    it('escapes delimiters, preserves negative numbers and marks formula-like text', () => {
+        expect(encodeCsv([['A, "B"', 'A\nB', -42, '  =text', '\ttext', '＠text']]))
+            .toBe('"A, ""B""","A\nB","-42","\'  =text","\'\ttext","\'＠text"');
     });
 });
