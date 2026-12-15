@@ -4,6 +4,7 @@ import { alpha } from '@mui/material/styles';
 import type { ReactNode } from 'react';
 import Paper from '@mui/material/Paper';
 import Box from '@mui/material/Box';
+import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
 import Tabs from '@mui/material/Tabs';
 import Tab from '@mui/material/Tab';
@@ -422,6 +423,59 @@ function ComparisonPanel({ title, current, prior, currentDate, priorDate }: {
 
 const monthOffsets = [0, 1, 2, 12];
 
+function TrendsSkeleton() {
+    return (
+        <Box role="status">
+            <Box component="span" sx={{
+                position: 'absolute', width: '1px', height: '1px', overflow: 'hidden',
+                clipPath: 'inset(50%)', whiteSpace: 'nowrap',
+            }}>
+                Loading trends…
+            </Box>
+            <Stack aria-hidden="true" spacing={3} sx={{
+                '@media (prefers-reduced-motion: reduce)': { '& .MuiSkeleton-root': { animation: 'none' } },
+            }}>
+                <Box>
+                    <SectionHeading>Income and expenses</SectionHeading>
+                    <Box sx={panelGrid}>
+                        {['Month over month', 'Year over year'].map(title => (
+                            <Panel key={title} title={title}>
+                                {[0, 1, 2].map(row => (
+                                    <Box key={row} sx={{
+                                        display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 1.25,
+                                        px: 0.75, py: 1, borderBottom: row < 2 ? 1 : 0, borderColor: 'divider',
+                                    }}>
+                                        {[0, 1, 2, 3].map(column => (
+                                            <Skeleton key={column} variant="text" height={20}
+                                                sx={{ width: column === 0 ? '85%' : '75%', ml: column === 0 ? 0 : 'auto' }} />
+                                        ))}
+                                    </Box>
+                                ))}
+                            </Panel>
+                        ))}
+                    </Box>
+                </Box>
+                <Box>
+                    <SectionHeading>Spending trends</SectionHeading>
+                    <Stack spacing={2}>
+                        {['Category spending', 'Spending pace'].map(title => (
+                            <Panel key={title} title={title}>
+                                <Skeleton variant="text" width="55%" height={20} sx={{ mb: 1.5 }} />
+                                <Skeleton variant="rounded" height={228} />
+                                <Stack direction="row" spacing={1.5} justifyContent="center" sx={{ mt: 1 }}>
+                                    <Skeleton variant="text" width={56} />
+                                    <Skeleton variant="text" width={76} />
+                                    <Skeleton variant="text" width={62} />
+                                </Stack>
+                            </Panel>
+                        ))}
+                    </Stack>
+                </Box>
+            </Stack>
+        </Box>
+    );
+}
+
 function TrendsTab() {
     const { budgetID, month, year } = useTableStore(s => s.currentBudgetAndMonth);
     const [loading, setLoading] = React.useState(true);
@@ -449,7 +503,7 @@ function TrendsTab() {
     }, [budgetID, month, year]);
 
     if (loading) {
-        return <Typography role="status" color="text.secondary" sx={{ py: 4, textAlign: 'center' }}>Loading trends…</Typography>;
+        return <TrendsSkeleton />;
     }
     if (loadFailed) {
         return <Alert severity="error">Historical data could not be loaded.</Alert>;
