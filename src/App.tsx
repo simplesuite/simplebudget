@@ -16,6 +16,7 @@ import { useTableStore } from "./store/tableStore";
 import { useModalStore } from "./store/modalStore";
 import AppToolbar from './components/subcomponents/AppToolbar'
 import Toolbar from '@mui/material/Toolbar';
+import Typography from '@mui/material/Typography';
 import { Navigate, Outlet } from "react-router-dom";
 import Snackbar from '@mui/material/Snackbar';
 import MuiAlert, { AlertProps } from '@mui/material/Alert';
@@ -34,7 +35,6 @@ import SelectBudget from "./components/modals/SelectBudget";
 import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 import AddTransaction from "./components/modals/AddTransaction";
-import Badge from '@mui/material/Badge';
 import AreYouSure from "./components/subcomponents/AreYouSure";
 import EditTransaction from "./components/modals/EditTransaction";
 import UpdatePrompt from "./components/subcomponents/UpdatePrompt";
@@ -44,6 +44,8 @@ import { initOfflineSync } from "./lib/offlineSync";
 import { ensureUserRecord } from "./components/extras/ensureUserRecord";
 import { checkAndNotify } from "./lib/notifications";
 import { useIsPwa } from "./lib/useIsPwa";
+import DesktopNavigation, { workspaceRoutes } from './components/subcomponents/DesktopNavigation';
+import { desktopToolbarOffset, useDesktopLayout } from './lib/useDesktopLayout';
 
 const fabStyle = {
   position: 'fixed',
@@ -66,6 +68,10 @@ export default function App() {
   const theme = useTheme();
   const matches = useMediaQuery(theme.breakpoints.up('sm'));
   const isPwa = useIsPwa();
+  const desktop = useDesktopLayout();
+  const route = workspaceRoutes.find(({ path }) => path === location.pathname);
+  const isBudgetPage = route?.path === '/budget';
+  const showPeriod = route?.path === '/transactions' || route?.path === '/analytics';
   const snackSev = useGlobalStore(s => s.snackBarSeverity);
   const snackOpen = useGlobalStore(s => s.snackBarOpen);
   const setSnackOpen = useGlobalStore(s => s.setSnackBarOpen);
@@ -84,7 +90,7 @@ export default function App() {
   const setCurrentBudget = useTableStore(s => s.setCurrentBudgetAndMonth)
   const setCreateNewBudget = useModalStore(s => s.setAddBudget);
   const currentUserInfo = useGlobalStore(s => s.currentUser)
-  const [unCategorized, setUncategorized] = React.useState(transactionArray.filter((x: any) => x.categoryID === null).length)
+  const uncategorized = transactionArray.filter(transaction => transaction.categoryID === null).length;
   const loadingOpen = useGlobalStore(s => s.mainLoading)
   const setLoadingOpen = useGlobalStore(s => s.setMainLoading)
   const [addToHomePU, setAddToHomePU] = React.useState(false)
@@ -155,10 +161,6 @@ export default function App() {
     if (reason === 'clickaway') { return }
     setAddToHomePU(false);
   };
-
-  React.useEffect(() => {
-    setUncategorized(transactionArray.filter((x: any) => x.categoryID === null).length)
-  }, [transactionArray])
 
   React.useEffect(() => {
     supaRefresh()
@@ -310,19 +312,43 @@ export default function App() {
     <>
       <ThemeProvider theme={actTheme}>
         <CssBaseline />
-        <Box sx={{
-          display: 'flex',
-          minHeight: window.innerHeight,
-          bgcolor: 'background.default',
-        }}>
-          <Box sx={{ zIndex: (theme) => theme.zIndex.drawer + 1 }}>{!isPwa && <AppToolbar />}</Box>
-          <Box component="main"
-            sx={{ width: '100%', p: 2, mb: 11, height: '100%', paddingTop: 'calc(16px + env(safe-area-inset-top, 0px))' }}>
-            {!isPwa && <Toolbar />}<Outlet />
+        <Box sx={{ minHeight: '100dvh', bgcolor: 'background.default' }}>
+          {desktop ? (
+            <AppToolbar onAddTransaction={() => setAddNewTransaction(true)} />
+          ) : (
+            !isPwa && <AppToolbar />
+          )}
+          <Box sx={desktop ? {
+            display: 'grid', gridTemplateColumns: { xs: '176px minmax(0, 1fr)', lg: '208px minmax(0, 1fr)' },
+            minHeight: `calc(100dvh - ${desktopToolbarOffset})`, maxWidth: 1920, mx: 'auto',
+          } : undefined}>
+            {desktop && <DesktopNavigation uncategorized={uncategorized} />}
+            <Box
+              component="main"
+              aria-labelledby={desktop ? 'screen-heading' : undefined}
+              sx={desktop
+                ? { width: '100%', minWidth: 0, maxWidth: 1560, mx: 'auto', px: { xs: 3, lg: 4 }, py: 3 }
+                : { p: 2, mb: 11, pt: 'calc(16px + env(safe-area-inset-top, 0px))' }}
+            >
+              {desktop && (
+                <Box sx={isBudgetPage
+                  ? { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' }
+                  : { display: 'flex', alignItems: 'baseline', gap: 1.75, mb: 2.5 }}>
+                  <Typography id="screen-heading" component="h1" sx={{ fontSize: 24, fontWeight: 700, letterSpacing: '-0.035em' }}>
+                    {route?.label ?? 'SimpleBudget'}
+                  </Typography>
+                  {showPeriod && currentBudget.month && currentBudget.year && (
+                    <Typography variant="body2" color="text.secondary">{currentBudget.month} {currentBudget.year}</Typography>
+                  )}
+                </Box>
+              )}
+              {!desktop && !isPwa && <Toolbar />}
+              <Outlet />
+            </Box>
           </Box>
-          <FloatingTabBar unCategorized={unCategorized} />
+          {!desktop && <FloatingTabBar unCategorized={uncategorized} />}
         </Box>
-        {matches ? (
+        {!desktop && (matches ? (
           <Fab color="secondary" variant='extended' sx={fabStyle} onClick={() => setAddNewTransaction(true)}>
             <AddIcon /> Add Transaction
           </Fab>
@@ -344,8 +370,8 @@ export default function App() {
           >
             <AddIcon />
           </Fab>
-        )}
-        <Snackbar open={snackOpen} autoHideDuration={2000} onClose={snackClose} sx={{ mb: 8 }}>
+        ))}
+        <Snackbar open={snackOpen} autoHideDuration={2000} onClose={snackClose} sx={{ mb: desktop ? 0 : 8 }}>
           {/*@ts-ignore*/}
           <Alert onClose={snackClose} severity={snackSev} sx={{ width: '100%' }}>
             {snackText}

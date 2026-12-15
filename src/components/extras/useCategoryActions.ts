@@ -18,7 +18,6 @@ export default function useCategoryActions() {
     const setTransactionsArray = useTableStore(s => s.setTransactions);
     const sectionsArray = useTableStore(s => s.sections);
     const currentCategoryID = useModalStore(s => s.currentCategory);
-    const currentSectionID = useModalStore(s => s.currentSection);
     const setLoadingOpen = useGlobalStore(s => s.setMainLoading);
     const setSnackText = useGlobalStore(s => s.setSnackBarText);
     const setSnackSev = useGlobalStore(s => s.setSnackBarSeverity);
@@ -29,7 +28,7 @@ export default function useCategoryActions() {
     const { grabCategorySum } = GlobalJS();
 
     const currentCategory = categoryArray.find(c => c.recordID === currentCategoryID);
-    const currentSection = sectionsArray.find(s => s.recordID === currentSectionID);
+    const currentSection = sectionsArray.find(s => s.recordID === currentCategory?.sectionID);
     const currentSectionType = currentSection?.sectionType;
 
     // --- Preview values so the UI can explain what each action will do ---
