@@ -60,10 +60,11 @@ interface TransactionFieldsProps {
     title: string;
     onTitleChange: (v: string) => void;
     titleLabel?: string;
-    titleRequired?: boolean;
+    titlePlaceholder?: string;
 
     /** Hide the category picker (split mode renders its own rows). */
     showCategory?: boolean;
+    categoryRequired?: boolean;
     category?: CategoryGroupOption | null;
     onCategoryChange?: (v: CategoryGroupOption | null) => void;
     categoryGroups?: CategoryGroupOption[];
@@ -84,8 +85,9 @@ export default function TransactionFields({
     title,
     onTitleChange,
     titleLabel = 'Title',
-    titleRequired = false,
+    titlePlaceholder,
     showCategory = true,
+    categoryRequired = false,
     category = null,
     onCategoryChange,
     categoryGroups = [],
@@ -216,7 +218,8 @@ export default function TransactionFields({
                     onChange={(e: any) => onTitleChange(e.target.value)}
                     type='text'
                     label={titleLabel}
-                    required={titleRequired}
+                    placeholder={titlePlaceholder}
+                    slotProps={{ inputLabel: titlePlaceholder ? { shrink: true } : undefined }}
                 />
 
                 {showCategory && (
@@ -228,7 +231,9 @@ export default function TransactionFields({
                         fullWidth
                         value={category}
                         onChange={(_e: any, newValue: any) => { if (onCategoryChange) onCategoryChange(newValue); }}
-                        renderInput={(params) => <TextField onFocus={selectFocused} margin='none' {...params} label='Category' />}
+                        renderInput={(params) => (
+                            <TextField onFocus={selectFocused} margin='none' {...params} label='Category' required={categoryRequired} />
+                        )}
                         renderOption={(props, option) => (
                             <li {...props} key={option.id}>
                                 <Box display='flex' justifyContent='space-between' width='100%' gap={1}>

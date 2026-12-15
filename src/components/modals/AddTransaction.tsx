@@ -72,6 +72,9 @@ export default function AddTransaction() {
     const [splitArr, setSplitArr] = React.useState(splitArrDef);
     const [transactionDate, setTransactionDate] = React.useState<Dayjs | null>(dayjs())
     const categoryGroups = useCategoryGroups();
+    const selectedCategory = categoryGroups.find(category => category.id === transactionCategory?.id);
+    const splitCategoryNames = [...new Set<string>(splitArr.flatMap(row => row.cat?.label ? [row.cat.label] : []))];
+    const splitTitlePlaceholder = splitCategoryNames.length > 1 ? 'Use each split’s category' : splitCategoryNames[0];
     const setTransactionsArray = useTableStore(s => s.setTransactions)
     const setSnackText = useGlobalStore(s => s.setSnackBarText);
     const setSnackSev = useGlobalStore(s => s.setSnackBarSeverity);
@@ -81,17 +84,6 @@ export default function AddTransaction() {
     const [errorText, setErrorText] = React.useState('')
     const theme = useTheme();
     const bigger = useMediaQuery(theme.breakpoints.up('sm'));
-    const verifyInputs = () => {
-        if (transactionTitle === '' || transactionTitle === null) {
-            setErrorText('Please enter a title')
-            return false
-        }
-        if (transactionDate === null) {
-            setErrorText('Please enter a date')
-            return false
-        }
-        return true
-    }
     async function handleSubmit(event: any) {
         event.preventDefault();
         if (currentBudget.budgetID === undefined) {
@@ -99,23 +91,22 @@ export default function AddTransaction() {
             return
         }
         setErrorText('')
-        if (!verifyInputs()) {
+        if (transactionDate === null) {
+            setErrorText('Please enter a date')
             return
         }
-        setLoadingOpen(true)
+        const customTitle = transactionTitle.trim() ? transactionTitle : '';
         // Session refresh happens in the background sync — no need to block here
         if (splitBool) {
             const splitTotal = splitArr.reduce((acc, obj) => acc + Number(obj.transAmount), 0);
             if (Math.abs(Number(transactionAmount) - splitTotal) > 0.01) {
                 setErrorText('Must allocate full amount!')
-                setLoadingOpen(false)
                 return
             }
 
             // Validate all splits have a category selected
             if (splitArr.some(row => row.cat === null || row.cat === undefined)) {
                 setErrorText('Please select a category for each split')
-                setLoadingOpen(false)
                 return
             }
 
@@ -125,13 +116,14 @@ export default function AddTransaction() {
                     budgetID: currentBudget.budgetID,
                     categoryID: row.cat.id,
                     amount: Math.round(Number(row.transAmount) * 100) / 100,
-                    title: transactionTitle + ' ' + transactionAmount + ' split',
+                    title: customTitle ? `${customTitle} ${transactionAmount} split` : row.cat.label,
                     transactionDate: dayjs(transactionDate).valueOf() !== null ? dayjs(transactionDate).valueOf() : dayjs().valueOf(),
                     transactionType: transactionType,
                     creatorID: currentUserData.recordID,
                 }
             })
 
+            setLoadingOpen(true)
             try {
                 for (const x of addTransactions) {
                     const result = await insertTransactionWithOfflineSupport(x);
@@ -153,15 +145,19 @@ export default function AddTransaction() {
                 return
             }
             return
-        } //the typical un-split transaction
+        }
+        if (!selectedCategory) {
+            setErrorText('Please select a category')
+            return
+        }
+        setLoadingOpen(true)
         let newTransaction = {
             recordID: uuidv4(),
             budgetID: currentBudget.budgetID,
-            //@ts-ignore
-            categoryID: transactionCategory === null ? null : transactionCategory.id,
+            categoryID: selectedCategory.id,
             //@ts-ignore
             amount: transactionAmount === '' ? 0 : Math.round(transactionAmount * 100) / 100,
-            title: transactionTitle,
+            title: customTitle || selectedCategory.label,
             transactionDate: dayjs(transactionDate).valueOf() !== null ? dayjs(transactionDate).valueOf() : dayjs().valueOf(),
             transactionType: transactionType,
             creatorID: currentUserData.recordID,
@@ -296,9 +292,10 @@ export default function AddTransaction() {
                             title={transactionTitle}
                             onTitleChange={setTransactionTitle}
                             titleLabel={splitBool ? 'Overall Title' : 'Title'}
-                            titleRequired
+                            titlePlaceholder={splitBool ? splitTitlePlaceholder : selectedCategory?.label}
                             showCategory={!splitBool}
-                            category={transactionCategory}
+                            categoryRequired
+                            category={selectedCategory ?? null}
                             onCategoryChange={setTransactionCategory}
                             categoryGroups={categoryGroups}
                         />
