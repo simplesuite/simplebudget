@@ -32,11 +32,7 @@ export default function SelectBudget() {
     const setCreateNewBudget = useModalStore(s => s.setAddBudget)
     const userData = useGlobalStore(s => s.currentUser)
     const budgetsArray = useTableStore(s => s.budgets)
-    const [userNamesArray, setUserNamesArray] = React.useState([{
-        recordID: '',
-        fullName: '',
-        userType: ''
-    }])
+    const [userNamesArray, setUserNamesArray] = React.useState<{ recordID: string; fullName: string }[]>([])
     const currentBudgetDetails = useTableStore(s => s.currentBudgetAndMonth)
     const setCurrentBudget = useTableStore(s => s.setCurrentBudgetAndMonth)
     const theme = useTheme();
@@ -50,10 +46,11 @@ export default function SelectBudget() {
         }
     }, [open])
     async function findUserNames() {
-        let userIDarray = budgetsArray.map(x => x.creatorID)
+        const userIDarray = [...new Set(budgetsArray.map(x => x.creatorID))];
+        if (!userIDarray.length) return;
         let { data, error } = await supabase
             .from('users')
-            .select()
+            .select('recordID, fullName')
             .in('recordID', userIDarray)
         if (error) {
             console.log(error.message)
@@ -81,11 +78,6 @@ export default function SelectBudget() {
                 year: currentBudgetDetails.year !== null ? currentBudgetDetails.year : Number(dayjs().format('YYYY')),
                 month: currentBudgetDetails.month !== null ? currentBudgetDetails.month : dayjs().format('MMMM')
             })
-            localStorage.setItem('currentBudget', JSON.stringify({
-                budgetID: newBudgetID,
-                year: currentBudgetDetails.year !== null ? currentBudgetDetails.year : Number(dayjs().format('YYYY')),
-                month: currentBudgetDetails.month !== null ? currentBudgetDetails.month : dayjs().format('MMMM')
-            }))
             setCreateNewBudget(false)
             await grabBudgetData(newBudgetID, currentBudgetDetails.year, currentBudgetDetails.month)
         } else {

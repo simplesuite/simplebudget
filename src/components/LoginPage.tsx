@@ -58,7 +58,6 @@ export default function LoginPage() {
                     userType: users[0].userType,
                 }
             )
-            localStorage.setItem('fullName', users[0].fullName)
             if (errorText === '') {
                 navigate("/budget", { replace: true });
                 setSnackSev('success')
@@ -88,7 +87,6 @@ export default function LoginPage() {
             fullName: fullName,
             userType: 'free',
         })
-        localStorage.setItem('fullName', fullName)
         navigate("/budget", { replace: true });
         setSnackSev('success')
         setSnackText('Login Successful')

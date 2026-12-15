@@ -121,7 +121,6 @@ export default function AddBudget() {
             year: resolvedYear,
             month: resolvedMonth,
         }
-        localStorage.setItem('currentBudget', JSON.stringify(currentBudget))
         setCurrentBudget(currentBudget)
 
         if (useDefault) {

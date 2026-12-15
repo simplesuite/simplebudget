@@ -42,54 +42,47 @@ function getSupabaseConfig(): { url: string; key: string } {
     };
 }
 
-const config = getSupabaseConfig();
+function normalizeBackend(url: string): string {
+    return new URL(url).toString().replace(/\/+$/, '');
+}
 
-let SUPABASE_URL = config.url;
-let SUPABASE_KEY = config.key;
+function storageKeyFor(url: string): string {
+    // Preserve the existing production session. Custom backends need the full URL
+    // because different servers can share the same hostname prefix.
+    if (url === PRODUCTION_URL) return 'sb-psdmjjcvaxejxktqwdcm-auth-token';
+    return 'simplebudget-auth:' + encodeURIComponent(url);
+}
 
-let supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_KEY, {
-    db: { schema: 'public' },
-    auth: {
-        autoRefreshToken: true,
-        persistSession: true,
-        detectSessionInUrl: true,
-    },
-});
-
-/**
- * Reinitialize the Supabase client with a custom URL and key.
- * Stores the config in localStorage so it persists across reloads.
- */
-export function setCustomSupabaseConfig(url: string, key: string) {
-    localStorage.setItem('supabaseCustomConfig', JSON.stringify({ url, key }));
-    SUPABASE_URL = url;
-    SUPABASE_KEY = key;
-    supabase = createClient(url, key, {
+function clientFor(url: string, key: string): SupabaseClient {
+    return createClient(url, key, {
         db: { schema: 'public' },
-        auth: {
-            autoRefreshToken: true,
-            persistSession: true,
-            detectSessionInUrl: true,
-        },
+        auth: { storageKey: storageKeyFor(url) },
     });
 }
 
-/**
- * Reset to the production Supabase backend (or the self-hosted config if set).
- */
+const config = getSupabaseConfig();
+let SUPABASE_URL = normalizeBackend(config.url);
+let SUPABASE_KEY = config.key;
+let supabase = clientFor(SUPABASE_URL, SUPABASE_KEY);
+
+function replaceBackend(url: string, key: string) {
+    void supabase.auth.stopAutoRefresh();
+    SUPABASE_URL = normalizeBackend(url);
+    SUPABASE_KEY = key;
+    supabase = clientFor(SUPABASE_URL, key);
+}
+
+/** Store a custom backend and reconnect. */
+export function setCustomSupabaseConfig(url: string, key: string) {
+    localStorage.setItem('supabaseCustomConfig', JSON.stringify({ url, key }));
+    replaceBackend(url, key);
+}
+
+/** Restore the configured default backend. */
 export function resetToProductionSupabase() {
     localStorage.removeItem('supabaseCustomConfig');
     const resolved = getSupabaseConfig();
-    SUPABASE_URL = resolved.url;
-    SUPABASE_KEY = resolved.key;
-    supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
-        db: { schema: 'public' },
-        auth: {
-            autoRefreshToken: true,
-            persistSession: true,
-            detectSessionInUrl: true,
-        },
-    });
+    replaceBackend(resolved.url, resolved.key);
 }
 
 /**
@@ -106,14 +99,8 @@ export function isSelfHostedConfig(): boolean {
     return !!(window.__SUPABASE_CONFIG__?.url && window.__SUPABASE_CONFIG__?.key);
 }
 
-/**
- * Returns the localStorage key that the Supabase client uses to store the auth token.
- * Mirrors the logic in @supabase/supabase-js SupabaseClient constructor:
- *   `sb-${new URL(supabaseUrl).hostname.split(".")[0]}-auth-token`
- */
 export function getSupabaseStorageKey(): string {
-    const url = new URL(SUPABASE_URL);
-    return `sb-${url.hostname.split(".")[0]}-auth-token`;
+    return storageKeyFor(SUPABASE_URL);
 }
 
 /**

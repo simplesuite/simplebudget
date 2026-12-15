@@ -8,9 +8,9 @@ import { supabase, SUPABASE_URL, SUPABASE_KEY } from './supabase';
 import { getAll, dequeue, pendingCount, enqueue, PendingTransaction } from './offlineQueue';
 import { useOfflineStore } from '../store/offlineStore';
 import { invalidateTrends } from './trendsQueryClient';
-import { ensureSession } from '../components/extras/ensureSession';
+import { getBudgetScope, type BudgetScope } from './budgetScope';
 
-let syncInProgress = false;
+const syncing = new Set<string>();
 let heartbeatInterval: ReturnType<typeof setInterval> | null = null;
 
 /** How long to wait for a network request before assuming we're offline (ms) */
@@ -75,11 +75,9 @@ export async function verifyConnectivity(): Promise<boolean> {
 function startHeartbeat(): void {
     if (heartbeatInterval) return;
     heartbeatInterval = setInterval(async () => {
-        const wasOnline = useOfflineStore.getState().isOnline;
         const isNowOnline = await verifyConnectivity();
 
-        // If we just came back online, trigger a sync
-        if (!wasOnline && isNowOnline) {
+        if (isNowOnline && useOfflineStore.getState().pendingCount > 0) {
             syncPendingTransactions();
         }
     }, HEARTBEAT_INTERVAL);
@@ -95,10 +93,10 @@ function stopHeartbeat(): void {
 
 /** Attempt to sync all pending transactions to Supabase */
 export async function syncPendingTransactions(): Promise<{ synced: number; failed: number }> {
-    if (syncInProgress) return { synced: 0, failed: 0 };
-    if (!navigator.onLine) return { synced: 0, failed: 0 };
+    const scope = getBudgetScope();
+    if (!scope || syncing.has(scope.storageKey) || !navigator.onLine) return { synced: 0, failed: 0 };
 
-    syncInProgress = true;
+    syncing.add(scope.storageKey);
     useOfflineStore.getState().setIsSyncing(true);
 
     let synced = 0;
@@ -106,16 +104,19 @@ export async function syncPendingTransactions(): Promise<{ synced: number; faile
     const affectedBudgets = new Set<string>();
 
     try {
-        await withTimeout(ensureSession(), NETWORK_TIMEOUT);
-        const pending = await getAll();
+        const token = await tokenForScope(scope);
+        if (!token) return { synced, failed };
+        const pending = await getAll(scope);
 
         for (const transaction of pending) {
+            if (scope !== getBudgetScope() || scope.backend !== SUPABASE_URL) break;
+            if (transaction.creatorID !== scope.accountID) continue;
             // Strip the queue metadata before inserting
             const { _queuedAt, ...payload } = transaction;
 
             try {
                 const result = await withTimeout(
-                    Promise.resolve(supabase.from('transactions').insert(payload)),
+                    Promise.resolve(supabase.from('transactions').insert(payload).setHeader('Authorization', 'Bearer ' + token)),
                     NETWORK_TIMEOUT
                 ) as { error: any };
 
@@ -123,7 +124,7 @@ export async function syncPendingTransactions(): Promise<{ synced: number; faile
                     // If it's a duplicate key error, the transaction already exists — remove from queue
                     if (result.error.code === '23505') {
                         if (transaction.categoryID) affectedBudgets.add(transaction.budgetID);
-                        await dequeue(transaction.recordID);
+                        await dequeue(scope, transaction.recordID);
                         synced++;
                     } else {
                         failed++;
@@ -131,7 +132,7 @@ export async function syncPendingTransactions(): Promise<{ synced: number; faile
                     }
                 } else {
                     if (transaction.categoryID) affectedBudgets.add(transaction.budgetID);
-                    await dequeue(transaction.recordID);
+                    await dequeue(scope, transaction.recordID);
                     synced++;
                 }
             } catch (err) {
@@ -143,17 +144,14 @@ export async function syncPendingTransactions(): Promise<{ synced: number; faile
     } catch (err) {
         console.error('Offline sync error:', err);
     } finally {
-        syncInProgress = false;
-        affectedBudgets.forEach(invalidateTrends);
-        useOfflineStore.getState().setIsSyncing(false);
-        // Update pending count
-        const count = await pendingCount();
-        useOfflineStore.getState().setPendingCount(count);
-        // If ALL items failed (not just some), we're likely offline.
-        // Don't mark offline if some succeeded — that means the network is working
-        // but individual items had errors.
-        if (count > 0 && failed > 0 && synced === 0) {
-            useOfflineStore.getState().setIsOnline(false);
+        syncing.delete(scope.storageKey);
+        if (scope === getBudgetScope()) {
+            affectedBudgets.forEach(invalidateTrends);
+            useOfflineStore.getState().setIsSyncing(false);
+            const count = await updatePendingCount(scope);
+            if (scope === getBudgetScope() && count > 0 && failed > 0 && synced === 0) {
+                useOfflineStore.getState().setIsOnline(false);
+            }
         }
     }
 
@@ -168,10 +166,13 @@ export async function syncPendingTransactions(): Promise<{ synced: number; faile
 export async function insertTransactionWithOfflineSupport(
     transaction: Omit<PendingTransaction, '_queuedAt'>
 ): Promise<{ success: boolean; queued: boolean; error?: string }> {
-    // Always enqueue first — guarantees the transaction is persisted locally
-    await enqueue({ ...transaction, _queuedAt: Date.now() });
-    const count = await pendingCount();
-    useOfflineStore.getState().setPendingCount(count);
+    const scope = getBudgetScope();
+    if (!scope || scope.accountID !== transaction.creatorID || scope.backend !== SUPABASE_URL) {
+        return { success: false, queued: false, error: 'Your session changed. Please try again.' };
+    }
+    await enqueue(scope, { ...transaction, _queuedAt: Date.now() });
+    await updatePendingCount(scope);
+    if (scope !== getBudgetScope()) return { success: true, queued: true };
 
     // If clearly offline, don't even try the network
     if (!navigator.onLine) {
@@ -179,31 +180,51 @@ export async function insertTransactionWithOfflineSupport(
     }
 
     // Fire-and-forget background sync attempt for this transaction
-    syncSingleTransaction(transaction);
+    void syncSingleTransaction(scope, transaction);
 
     // Return immediately — the UI doesn't wait for the network
     return { success: true, queued: true };
 }
 
 /** Background attempt to sync a single transaction, removing it from the queue on success */
-async function syncSingleTransaction(transaction: Omit<PendingTransaction, '_queuedAt'>): Promise<void> {
+async function syncSingleTransaction(scope: BudgetScope, transaction: Omit<PendingTransaction, '_queuedAt'>): Promise<void> {
     try {
+        const token = await tokenForScope(scope);
+        if (!token || scope !== getBudgetScope() || scope.backend !== SUPABASE_URL) return;
         const result = await withTimeout(
-            Promise.resolve(supabase.from('transactions').insert(transaction)),
+            Promise.resolve(supabase.from('transactions').insert(transaction).setHeader('Authorization', 'Bearer ' + token)),
             NETWORK_TIMEOUT
         ) as { error: any };
 
         if (!result.error || result.error.code === '23505') {
             // Success or duplicate — remove from queue
-            if (transaction.categoryID) invalidateTrends(transaction.budgetID);
-            await dequeue(transaction.recordID);
-            const count = await pendingCount();
-            useOfflineStore.getState().setPendingCount(count);
+            if (scope === getBudgetScope() && transaction.categoryID) invalidateTrends(transaction.budgetID);
+            await dequeue(scope, transaction.recordID);
+            await updatePendingCount(scope);
         }
         // If it's some other error, leave it in the queue for the next full sync
     } catch {
         // Timeout or network failure — verify connectivity before marking offline
         verifyConnectivity();
+    }
+}
+
+async function tokenForScope(scope: BudgetScope): Promise<string | undefined> {
+    if (scope !== getBudgetScope() || scope.backend !== SUPABASE_URL) return;
+    const { data: { session }, error } = await withTimeout(supabase.auth.getSession(), NETWORK_TIMEOUT);
+    if (!error && scope === getBudgetScope() && scope.backend === SUPABASE_URL && session?.user.id === scope.accountID) {
+        return session.access_token;
+    }
+}
+
+async function updatePendingCount(scope: BudgetScope): Promise<number> {
+    try {
+        const count = await pendingCount(scope);
+        if (scope === getBudgetScope()) useOfflineStore.getState().setPendingCount(count);
+        return count;
+    } catch (error) {
+        console.warn('Unable to read the offline queue:', error);
+        return 0;
     }
 }
 
@@ -245,11 +266,10 @@ export function initOfflineSync(): () => void {
     startHeartbeat();
 
     // Check for any pending items on startup
-    pendingCount().then((count) => {
-        useOfflineStore.getState().setPendingCount(count);
-        // If we're online and have pending items, sync them
-        if (navigator.onLine && count > 0) {
-            syncPendingTransactions();
+    const scope = getBudgetScope();
+    if (scope) void updatePendingCount(scope).then(count => {
+        if (scope === getBudgetScope() && navigator.onLine && count > 0) {
+            void syncPendingTransactions();
         }
     });
 

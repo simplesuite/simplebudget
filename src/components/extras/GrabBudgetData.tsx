@@ -1,142 +1,73 @@
 import { useTableStore } from "../../store/tableStore";
 import { useGlobalStore } from "../../store/globalStore";
-import {
-    supaCategories,
-    supaSections,
-    supaTransactions,
-    supaTransactionsFromCategories
-} from './api_functions';
-import { supabase } from "../../lib/supabase";
+import { supaCategories, supaSections, supaTransactions, supaTransactionsFromCategories } from './api_functions';
+import { getBudgetScope, readBudgetCache, writeBudgetCache } from '../../lib/budgetScope';
+
+interface BudgetSnapshot {
+    sections: any[];
+    categories: any[];
+    transactions: any[];
+}
+
+let latestRequest: symbol;
 
 export default function useGrabBudgetData() {
-    const setSections = useTableStore(s => s.setSections);
-    const setLoadingOpen = useGlobalStore(s => s.setMainLoading);
-    const setCategories = useTableStore(s => s.setCategories);
-    const setTransactions = useTableStore(s => s.setTransactions);
-    const currentUserData = useGlobalStore(s => s.currentUser);
-    const setCurrentUser = useGlobalStore(s => s.setCurrentUser);
-
-    async function refreshUserProfile() {
-        try {
-            const { data, error } = await supabase
-                .from('users')
-                .select()
-                .eq('recordID', currentUserData.recordID)
-                .single();
-            if (error) {
-                console.error('Error fetching user profile:', error.message);
-                return;
-            }
-            if (data) {
-                setCurrentUser({
-                    recordID: currentUserData.recordID,
-                    fullName: data.fullName,
-                    userType: data.userType,
-                });
-            }
-        } catch (err) {
-            console.error('Error fetching user profile:', err);
-        }
-    }
-
     async function grabBudgetData(budgetID: string, year: number, month: string) {
-        setLoadingOpen(true);
+        const scope = getBudgetScope();
+        if (!scope || !budgetID) return;
 
-        // If offline, load from localStorage cache
-        if (!navigator.onLine) {
-            loadCachedBudgetData();
-            setLoadingOpen(false);
-            return;
+        const request = Symbol();
+        latestRequest = request;
+        const active = () => {
+            const selection = useTableStore.getState().currentBudgetAndMonth;
+            return scope === getBudgetScope() && request === latestRequest &&
+                selection.budgetID === budgetID && selection.year === year && selection.month === month;
+        };
+        const cacheKey = 'snapshot:' + JSON.stringify([budgetID, year, month]);
+        const previous = readBudgetCache<BudgetSnapshot>(scope, cacheKey);
+        if (!active()) return;
+        if (previous || !navigator.onLine) {
+            useTableStore.setState(previous ?? { sections: [], categories: [], transactions: [] });
         }
+        if (!navigator.onLine) return;
 
+        const setLoading = useGlobalStore.getState().setMainLoading;
+        setLoading(true);
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-            // Refresh user profile (non-critical, don't let it block)
-            refreshUserProfile().catch(() => { });
-
-            // Fetch sections with timeout
-            const allSections = await Promise.race([
-                supaSections(budgetID, month, year),
-                new Promise<null>((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000))
+            const snapshot = await Promise.race([
+                fetchSnapshot(),
+                new Promise<never>((_, reject) => {
+                    timer = setTimeout(() => reject(new Error('Budget request timed out')), 6000);
+                }),
             ]);
-            if (!allSections || allSections.length === 0) {
-                // Only set empty if we got a real response (not null from network error)
-                if (allSections !== null) {
-                    setSections([]);
-                    setCategories([]);
-                    setTransactions([]);
-                    cacheBudgetData([], [], []);
-                } else {
-                    loadCachedBudgetData();
-                }
-                return;
-            }
-            setSections(allSections);
-
-            // Fetch categories with timeout
-            const allCategories = await Promise.race([
-                supaCategories(allSections.map(x => x.recordID)),
-                new Promise<null>((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000))
-            ]);
-            if (!allCategories || allCategories.length === 0) {
-                if (allCategories !== null) {
-                    setCategories([]);
-                    setTransactions([]);
-                    cacheBudgetData(allSections, [], []);
-                } else {
-                    loadCachedBudgetData();
-                }
-                return;
-            }
-            setCategories(allCategories);
-
-            // Fetch transactions — both categorized and uncategorized
-            const [noCategoryTransactions, categorizedTransactions] = await Promise.race([
-                Promise.all([
-                    supaTransactions(budgetID),
-                    supaTransactionsFromCategories(allCategories.map(x => x.recordID)),
-                ]),
-                new Promise<[null, null]>((_, reject) => setTimeout(() => reject(new Error('timeout')), 6000))
-            ]);
-
-            const allTransactions = [
-                ...(categorizedTransactions || []),
-                ...(noCategoryTransactions || []),
-            ];
-            setTransactions(allTransactions);
-
-            // Cache for offline use
-            cacheBudgetData(allSections, allCategories, allTransactions);
+            if (!snapshot || !active()) return;
+            useTableStore.setState(snapshot);
+            writeBudgetCache(scope, cacheKey, snapshot);
         } catch (error) {
-            console.error('Error fetching budget data:', error);
-            // Fallback to cache on network failure or timeout
-            loadCachedBudgetData();
+            if (active()) console.warn('Unable to refresh budget data:', error);
         } finally {
-            setLoadingOpen(false);
+            clearTimeout(timer);
+            if (request === latestRequest && scope === getBudgetScope()) setLoading(false);
+        }
+
+        async function fetchSnapshot(): Promise<BudgetSnapshot | undefined> {
+            const sections = await supaSections(budgetID, month, year);
+            if (!sections || !active()) return;
+            if (!sections.length) return { sections, categories: [], transactions: [] };
+
+            const categories = await supaCategories(sections.map(section => section.recordID));
+            if (!categories || !active()) return;
+            if (!categories.length) return { sections, categories, transactions: [] };
+
+            const [uncategorized, categorized] = await Promise.all([
+                supaTransactions(budgetID),
+                supaTransactionsFromCategories(categories.map(category => category.recordID)),
+            ]);
+            if (!uncategorized || !categorized) return;
+            return { sections, categories, transactions: [...categorized, ...uncategorized] };
         }
     }
 
-    function cacheBudgetData(sections: any[], categories: any[], transactions: any[]) {
-        try {
-            localStorage.setItem('cachedSections', JSON.stringify(sections));
-            localStorage.setItem('cachedCategories', JSON.stringify(categories));
-            localStorage.setItem('cachedTransactions', JSON.stringify(transactions));
-        } catch (e) {
-            console.warn('Failed to cache budget data:', e);
-        }
-    }
-
-    function loadCachedBudgetData() {
-        try {
-            const sections = JSON.parse(localStorage.getItem('cachedSections') || '[]');
-            const categories = JSON.parse(localStorage.getItem('cachedCategories') || '[]');
-            const transactions = JSON.parse(localStorage.getItem('cachedTransactions') || '[]');
-            setSections(sections);
-            setCategories(categories);
-            setTransactions(transactions);
-        } catch (e) {
-            console.warn('Failed to load cached budget data:', e);
-        }
-    }
-
-    return { grabBudgetData, refreshUserProfile, loadCachedBudgetData };
+    return { grabBudgetData };
 }

@@ -189,11 +189,6 @@ export default function BudgetPage() {
             year,
             month,
         });
-        localStorage.setItem('currentBudget', JSON.stringify({
-            budgetID: currentBudget.budgetID,
-            year,
-            month,
-        }));
         grabBudgetData(currentBudget.budgetID, year, month);
     };
     let totalIncomeStart = categoryArray.reduce((accumulator, object) => {

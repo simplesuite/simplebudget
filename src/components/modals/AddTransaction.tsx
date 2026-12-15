@@ -1,3 +1,4 @@
+import { getBudgetScope } from '../../lib/budgetScope';
 import React from 'react';
 import TextField from "@mui/material/TextField";
 import Dialog from '@mui/material/Dialog';
@@ -85,6 +86,8 @@ export default function AddTransaction() {
     const theme = useTheme();
     const bigger = useMediaQuery(theme.breakpoints.up('sm'));
     async function handleSubmit(event: any) {
+        const scope = getBudgetScope();
+        const active = () => scope === getBudgetScope();
         event.preventDefault();
         if (currentBudget.budgetID === undefined) {
             setErrorText('You need to create a budget first! Go to the settings page, click \'Select Budget\'')
@@ -127,6 +130,7 @@ export default function AddTransaction() {
             try {
                 for (const x of addTransactions) {
                     const result = await insertTransactionWithOfflineSupport(x);
+                    if (!active()) return;
                     if (!result.success) {
                         setErrorText(result.error || 'Failed to save transaction')
                         setLoadingOpen(false)
@@ -140,6 +144,7 @@ export default function AddTransaction() {
                 setSnackText(navigator.onLine ? 'Transactions Added!' : 'Transactions saved offline — will sync when online!')
                 setSnackOpen(true)
             } catch (err: any) {
+                if (!active()) return;
                 setErrorText(err.message || 'Failed to save split transactions')
                 setLoadingOpen(false)
                 return
@@ -162,7 +167,17 @@ export default function AddTransaction() {
             transactionType: transactionType,
             creatorID: currentUserData.recordID,
         };
-        const result = await insertTransactionWithOfflineSupport(newTransaction);
+        let result;
+        try {
+            result = await insertTransactionWithOfflineSupport(newTransaction);
+        } catch {
+            if (active()) {
+                setErrorText('Unable to save the transaction to this browser.');
+                setLoadingOpen(false);
+            }
+            return;
+        }
+        if (!active()) return;
         if (!result.success) {
             setErrorText(result.error || 'Failed to save transaction')
             setLoadingOpen(false)
