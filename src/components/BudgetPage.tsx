@@ -334,7 +334,7 @@ export default function BudgetPage() {
     }, 0);
 
     const monthControls = (
-        <Box display="flex" alignItems="center" gap={0.25}>
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.25 }}>
             {!isDesktop && (
                 <IconButton size="small" id="budget-options" aria-label="Budget options" aria-expanded={moreOpen}
                     aria-haspopup="menu" onClick={handleOpenOptions}>
@@ -379,7 +379,7 @@ export default function BudgetPage() {
                         <Typography component="h2" sx={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.02em' }}>
                             Monthly overview
                         </Typography>
-                        <Box display="flex" alignItems="center" gap={1}>
+                        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
                             {monthControls}
                             <IconButton id="budget-options" aria-label="Budget options" aria-expanded={moreOpen}
                                 aria-haspopup="menu" onClick={handleOpenOptions}>
@@ -437,7 +437,7 @@ export default function BudgetPage() {
                 ? { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(270px, 30%)', gap: 2.5, alignItems: 'start' }
                 : { display: 'flex', justifyContent: 'center' }}>
                 <Box sx={{ width: '100%', minWidth: 0, maxWidth: isDesktop ? undefined : 600 }}>
-                    <Stack spacing={2} alignItems="stretch" sx={{ width: '100%' }}>
+                    <Stack spacing={2} sx={{ alignItems: "stretch", width: '100%' }}>
                         {isDesktop ? (
                             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, minHeight: 36 }}>
                                 <Typography component="h2" sx={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.02em' }}>Budget sections</Typography>
@@ -514,7 +514,7 @@ export default function BudgetPage() {
                                                 (
                                                     // Planned panel
                                                     <Box key="planned">
-                                                        <Box display='flex' alignItems='center' gap={0.5}>
+                                                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
                                                             <Typography variant='body1' color='text.secondary'>
                                                                 Planned net (budgeted): <strong style={{ color: totalIncome - totalExpenses < 0 ? theme.palette.error.main : theme.palette.success.main }}>
                                                                     {formatter.format(totalIncome - totalExpenses)}
@@ -530,7 +530,7 @@ export default function BudgetPage() {
                                                                 </IconButton>
                                                             </Tooltip>
                                                         </Box>
-                                                        <Box display='flex' justifyContent='space-between' alignItems='baseline' sx={{ mb: 0.25 }}>
+                                                        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", mb: 0.25 }}>
                                                             <Typography variant='caption' color='text.secondary'>
                                                                 {formatter.format(totalIncome)} in / {formatter.format(totalExpenses)} out
                                                             </Typography>
@@ -555,7 +555,7 @@ export default function BudgetPage() {
                                                 (
                                                     // Tracked panel
                                                     <Box key="tracked">
-                                                        <Box display='flex' alignItems='center' gap={0.5}>
+                                                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
                                                             <Typography variant='body1' color='text.secondary' sx={{ textAlign: 'left' }} >
                                                                 Actual net (so far): <strong style={{ color: totalActualIncome - totalActualExpenses < 0 ? theme.palette.error.main : theme.palette.success.main }}>
                                                                     {formatter.format(totalActualIncome - totalActualExpenses)}
@@ -571,7 +571,7 @@ export default function BudgetPage() {
                                                                 </IconButton>
                                                             </Tooltip>
                                                         </Box>
-                                                        <Box display='flex' justifyContent='space-between' alignItems='baseline' sx={{ mb: 0.25 }}>
+                                                        <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", mb: 0.25 }}>
                                                             <Typography variant='caption' color='text.secondary'>
                                                                 {formatter.format(totalActualIncome)} in / {formatter.format(totalActualExpenses)} out
                                                             </Typography>
@@ -721,7 +721,7 @@ export default function BudgetPage() {
                         {selectedCategory ? (
                             <Paper variant="outlined" sx={{ borderRadius: 3, maxHeight: `max(240px, calc(100dvh - ${desktopToolbarOffset} - 80px))`, overflow: 'auto' }}>
                                 <Box sx={{ p: 2 }}>
-                                    <Box display='flex' justifyContent='space-between' alignItems='flex-start'>
+                                    <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
                                         <Box sx={{ flex: 1, minWidth: 0 }}>
                                             <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
                                                 {selectedSection?.sectionName}
@@ -740,7 +740,7 @@ export default function BudgetPage() {
                                                             input: { startAdornment: <InputAdornment position="start">$</InputAdornment> },
                                                             htmlInput: { step: 'any' },
                                                         }} />
-                                                    <Box display='flex' alignItems='center' gap={0.5} sx={{ mt: 1 }}>
+                                                    <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mt: 1 }}>
                                                         <HistoryIcon fontSize='small' color='action' />
                                                         <Typography variant='body2' color='text.secondary'>
                                                             1 month ago: {histLoading ? '...' : oneMonthAgo !== null ? formatter.format(oneMonthAgo) : 'N/A'}
@@ -895,7 +895,7 @@ export default function BudgetPage() {
                     <ListItemText
                         primary='Balance Category'
                         secondary={`Set the planned amount to match what you've ${currentSectionType === 'income' ? 'earned' : 'spent'} so far (${formatter.format(balanceTarget)}).`}
-                        secondaryTypographyProps={{ variant: 'caption' }}
+                        slotProps={{ secondary: { variant: 'caption' } }}
                     />
                 </MenuItem>
                 <MenuItem onClick={() => { setSidebarAnchorEl(null); allocateRestOfBudget(); }} disabled={offline} sx={{ alignItems: 'flex-start', py: 1, maxWidth: 320, whiteSpace: 'normal' }}>
@@ -903,7 +903,7 @@ export default function BudgetPage() {
                     <ListItemText
                         primary='Allocate Rest of Budget'
                         secondary={`Assign all unbudgeted income to this category (${formatter.format(allocateTarget)}).`}
-                        secondaryTypographyProps={{ variant: 'caption' }}
+                        slotProps={{ secondary: { variant: 'caption' } }}
                     />
                 </MenuItem>
                 <MenuItem onClick={() => { setSidebarAnchorEl(null); setPendingDelete(true); promptDeleteCategory(); }} disabled={offline}>

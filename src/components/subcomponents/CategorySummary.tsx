@@ -8,7 +8,7 @@ import Stack from '@mui/material/Stack';
 import { useTheme, alpha } from '@mui/material/styles';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
-import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutlineOutlined';
 
 const formatter = new Intl.NumberFormat('en-US', {
     style: 'currency',

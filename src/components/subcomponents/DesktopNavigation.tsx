@@ -75,7 +75,7 @@ export default function DesktopNavigation({ uncategorized }: { uncategorized: nu
                                         <ListItemIcon sx={{ minWidth: 34, color: 'inherit' }}>
                                             <Icon fontSize="small" />
                                         </ListItemIcon>
-                                        <Typography variant="body2" fontWeight={active ? 700 : 500}>{label}</Typography>
+                                        <Typography variant="body2" sx={{ fontWeight: active ? 700 : 500 }}>{label}</Typography>
                                         {path === '/transactions' && uncategorized > 0 && (
                                             <Box
                                                 component="span"
@@ -100,7 +100,7 @@ export default function DesktopNavigation({ uncategorized }: { uncategorized: nu
                         display: 'flex', alignItems: 'center', gap: 1.25,
                     }}>
                         <UserAvatar user={user} sx={{ width: 32, height: 32, fontSize: 12 }} />
-                        <Typography noWrap variant="body2" fontWeight={600}>{user.fullName || 'User'}</Typography>
+                        <Typography noWrap variant="body2" sx={{ fontWeight: 600 }}>{user.fullName || 'User'}</Typography>
                     </Box>
                 )}
             </Box>

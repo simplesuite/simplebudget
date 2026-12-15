@@ -153,7 +153,7 @@ export default function App() {
     return () => document.removeEventListener('visibilitychange', notify);
   }, [accountID, transactionArray]);
 
-  const addToHomeClose = (event?: React.SyntheticEvent | Event, reason?: string) => {
+  const addToHomeClose = (_event?: React.SyntheticEvent | Event | null, reason?: string) => {
     if (reason === 'clickaway') { return }
     setAddToHomePU(false);
   };
@@ -175,7 +175,7 @@ export default function App() {
 
   if (location.pathname === '/') { return <Navigate to="/budget" /> }
 
-  const snackClose = (event?: React.SyntheticEvent | Event, reason?: string) => {
+  const snackClose = (_event?: React.SyntheticEvent | Event | null, reason?: string) => {
     if (reason === 'clickaway') { return }
     setSnackOpen(false);
   };

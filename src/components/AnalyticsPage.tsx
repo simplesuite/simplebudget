@@ -42,7 +42,7 @@ const panelGrid = {
 function Panel({ title, detail, children }: { title: string; detail?: string; children: ReactNode }) {
     return (
         <Paper component="section" variant="outlined" sx={{ p: { xs: 2, lg: 2.5 }, borderRadius: 3, minWidth: 0 }}>
-            <Typography component="h3" variant="subtitle1" fontWeight={700}>{title}</Typography>
+            <Typography component="h3" variant="subtitle1" sx={{ fontWeight: 700 }}>{title}</Typography>
             {detail && <Typography variant="body2" color="text.secondary">{detail}</Typography>}
             <Box sx={{ mt: 1.5 }}>{children}</Box>
         </Paper>
@@ -72,7 +72,7 @@ function DistributionPanel({ title, data }: { title: string; data: { name: strin
                         <Box component="li" key={index} sx={{ py: 1, borderBottom: 1, borderColor: 'divider', '&:last-child': { borderBottom: 0 } }}>
                             <Box sx={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', gap: 1, alignItems: 'baseline' }}>
                                 <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{entry.name}</Typography>
-                                <Typography variant="body2" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                                <Typography variant="body2" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                                     {currency.format(entry.value)}
                                 </Typography>
                             </Box>
@@ -119,7 +119,7 @@ function LargestExpenses({ expenses }: { expenses: Expense[] }) {
                                 }}
                             >
                                 <Box sx={{ flex: 1, minWidth: 0 }}>
-                                    <Typography variant="body2" fontWeight={600} sx={{ overflowWrap: 'anywhere' }}>
+                                    <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
                                         {expense.title || 'Untitled expense'}
                                     </Typography>
                                     <Typography variant="caption" color="text.secondary">
@@ -130,7 +130,7 @@ function LargestExpenses({ expenses }: { expenses: Expense[] }) {
                                         gap: 1, alignItems: 'center',
                                     }}>
                                         <Box aria-hidden sx={{ height: 7, bgcolor: 'secondary.main', borderRadius: 2 }} />
-                                        <Typography variant="body2" fontWeight={700} sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                                        <Typography variant="body2" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                                             {currency.format(expense.amount)}
                                         </Typography>
                                     </Box>
@@ -322,7 +322,7 @@ function ComparisonPanel({ title, current, prior, currentDate, priorDate }: {
                             {periods.map(({ date, cutoff }) => (
                                 <TableCell key={date.valueOf()} scope="col" align="right">
                                     {date.format('MMM YYYY')}
-                                    {cutoff && <Typography component="span" variant="caption" color="text.secondary" display="block">
+                                    {cutoff && <Typography component="span" variant="caption" color="text.secondary" sx={{ display: "block" }}>
                                         Through {cutoff}
                                     </Typography>}
                                 </TableCell>
@@ -394,7 +394,7 @@ function TrendsSkeleton() {
                             <Panel key={title} title={title}>
                                 <Skeleton variant="text" width="55%" height={20} sx={{ mb: 1.5 }} />
                                 <Skeleton variant="rounded" height={228} />
-                                <Stack direction="row" spacing={1.5} justifyContent="center" sx={{ mt: 1 }}>
+                                <Stack direction="row" spacing={1.5} sx={{ justifyContent: "center", mt: 1 }}>
                                     <Skeleton variant="text" width={56} />
                                     <Skeleton variant="text" width={76} />
                                     <Skeleton variant="text" width={62} />
@@ -517,7 +517,7 @@ function TrendsTab() {
                                 }))} />
                             {categoryInsights.length > 0 && (
                                 <Box sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
-                                    <Typography component="h4" variant="subtitle2" fontWeight={700} sx={{ mb: 0.75 }}>
+                                    <Typography component="h4" variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>
                                         Changes from last month
                                     </Typography>
                                     <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.75 }}>

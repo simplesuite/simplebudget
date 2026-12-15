@@ -202,7 +202,7 @@ export default function EditSection() {
             >
                 <Box sx={{ bgcolor: 'background.paper', height: '100%' }} component='form' onSubmit={handleSubmit}>
                     <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <Stack direction='row' alignItems='center' spacing={1}>
+                        <Stack direction='row' sx={{ alignItems: "center" }} spacing={1}>
                             <IconButton
                                 size='small'
                                 aria-label="more"

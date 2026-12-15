@@ -35,7 +35,9 @@ const GroupItems = styled('ul')({
     padding: 0,
 });
 
-const selectFocused = (event: any) => { if (event) event.target.select(); };
+const selectFocused = (event: React.FocusEvent) => {
+    if (event.target instanceof HTMLInputElement) event.target.select();
+};
 
 interface TransactionFieldsProps {
     amount: number | string;
@@ -205,7 +207,7 @@ export default function TransactionFields({
                         onChange={(newValue) => onDateChange(newValue)}
                         slotProps={{
                             actionBar: { actions: ['today'] },
-                            textField: (params) => <TextField {...params} onFocus={selectFocused} fullWidth />,
+                            textField: { onFocus: selectFocused, fullWidth: true },
                         }}
                         sx={{ width: '100%' }}
                     />
@@ -236,7 +238,7 @@ export default function TransactionFields({
                         )}
                         renderOption={(props, option) => (
                             <li {...props} key={option.id}>
-                                <Box display='flex' justifyContent='space-between' width='100%' gap={1}>
+                                <Box sx={{ display: "flex", justifyContent: "space-between", width: "100%", gap: 1 }}>
                                     <span>{option.label}</span>
                                     <Typography variant='body2' color={option.remaining < 0 ? 'error.main' : 'text.secondary'} sx={{ flexShrink: 0 }}>
                                         {formatter.format(option.remaining)}

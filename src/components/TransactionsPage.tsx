@@ -107,7 +107,7 @@ export default function TransactionsPage() {
         const uncategorized = row.categoryID === null;
         const expense = row.transactionType === 'expense';
         const date = dayjs(row.transactionDate).format('MMM DD');
-        const name = <Typography variant={desktop ? 'body2' : 'body1'} fontWeight={desktop ? 600 : undefined} noWrap title={row.title}>{row.title}</Typography>;
+        const name = <Typography variant={desktop ? 'body2' : 'body1'} sx={{ fontWeight: desktop ? 600 : undefined }} noWrap title={row.title}>{row.title}</Typography>;
         const categoryChip = (
             <Chip
                 size="small"
@@ -217,7 +217,7 @@ export default function TransactionsPage() {
                             {section.expanded
                                 ? <ExpandLessIcon fontSize="small" color={section.color} />
                                 : <ExpandMoreIcon fontSize="small" color={section.color} />}
-                            <Typography variant="body2" color={section.color ? `${section.color}.main` : 'text.secondary'} fontWeight={700}>
+                            <Typography variant="body2" color={section.color ? `${section.color}.main` : 'text.secondary'} sx={{ fontWeight: 700 }}>
                                 {section.label} ({section.transactions.length})
                             </Typography>
                         </ButtonBase>
@@ -233,8 +233,8 @@ export default function TransactionsPage() {
                                         bgcolor: 'action.hover', borderBottom: 1, borderColor: 'divider',
                                     }}>
                                         {['Transaction', 'Category', 'Date', 'Amount'].map(label => (
-                                            <Typography key={label} variant="caption" color="text.secondary" fontWeight={600}
-                                                sx={{ textAlign: label === 'Amount' ? 'right' : 'left' }}>
+                                            <Typography key={label} variant="caption" color="text.secondary"
+                                                sx={{ fontWeight: 600, textAlign: label === 'Amount' ? 'right' : 'left' }}>
                                                 {label}
                                             </Typography>
                                         ))}

@@ -104,11 +104,7 @@ export default function BudgetSection({ sectionID }: { sectionID: string }) {
                 <Box sx={{ width: '100%' }}>
                     {/* Section header: name + at-a-glance remaining/planned chip */}
                     <Box
-                        display='flex'
-                        alignItems='center'
-                        justifyContent='space-between'
-                        gap={1}
-                        sx={{ px: 2, pt: isDesktop ? 1.5 : 1.25, pb: isDesktop ? 1.5 : 0.5 }}
+                        sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, px: 2, pt: isDesktop ? 1.5 : 1.25, pb: isDesktop ? 1.5 : 0.5 }}
                     >
                         <Typography
                             style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -179,7 +175,7 @@ export default function BudgetSection({ sectionID }: { sectionID: string }) {
                                                     gap: 1, width: '100%', fontVariantNumeric: 'tabular-nums',
                                                 }}>
                                                     <Box sx={{ minWidth: 0 }}>
-                                                        <Typography variant="body2" fontWeight={600} noWrap title={row.categoryName}>{row.categoryName}</Typography>
+                                                        <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap title={row.categoryName}>{row.categoryName}</Typography>
                                                         <BorderLinearProgress
                                                             variant="determinate"
                                                             aria-label={`${row.categoryName} budget ${isIncome ? 'earned' : 'used'}`}
@@ -201,8 +197,8 @@ export default function BudgetSection({ sectionID }: { sectionID: string }) {
                                             ) : (
                                                 <Box sx={{ width: '100%' }}>
                                                     {/* Line 1: name (+ over-budget icon) + remaining headline */}
-                                                    <Box display='flex' alignItems='baseline' justifyContent='space-between' gap={1}>
-                                                        <Box display='flex' alignItems='center' gap={0.5} sx={{ minWidth: 0 }}>
+                                                    <Box sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 1 }}>
+                                                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
                                                             {over && (
                                                                 <WarningAmberIcon
                                                                     color='error'
@@ -225,7 +221,7 @@ export default function BudgetSection({ sectionID }: { sectionID: string }) {
                                                         </Typography>
                                                     </Box>
                                                     {/* Line 2: spent-of-planned + percent */}
-                                                    <Box display='flex' alignItems='baseline' justifyContent='space-between' gap={1} sx={{ mt: 0.25, mb: 0.5 }}>
+                                                    <Box sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 1, mt: 0.25, mb: 0.5 }}>
                                                         <Typography variant='caption' color='text.secondary' sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
                                                             {formatter.format(used)} {isIncome ? 'earned of' : 'spent of'} {formatter.format(row.amount)}
                                                         </Typography>
@@ -255,7 +251,7 @@ export default function BudgetSection({ sectionID }: { sectionID: string }) {
                         />
                     )}
 
-                    <Box display='flex' justifyContent='space-between' sx={{ mx: isDesktop ? 1 : 0.5, py: isDesktop ? 0.375 : 0 }}>
+                    <Box sx={{ display: "flex", justifyContent: "space-between", mx: isDesktop ? 1 : 0.5, py: isDesktop ? 0.375 : 0 }}>
                         <Button size='small' variant='text' startIcon={<PlaylistAddIcon />} onClick={openAddCategory}>Add Category</Button>
                         <IconButton sx={{ ml: 2 }} onClick={openSection} size='small' aria-label={`Edit ${section?.sectionName || 'section'}`}><MoreHorizIcon /></IconButton>
                     </Box>

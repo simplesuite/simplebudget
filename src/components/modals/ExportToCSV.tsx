@@ -1,5 +1,4 @@
 import React from 'react';
-import TextField from "@mui/material/TextField";
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -159,7 +158,7 @@ export default function ExportToCSV() {
                                     value={fromMonth}
                                     onChange={(newValue) => setFromMonth(newValue)}
                                     slotProps={{
-                                        textField: (params) => <TextField {...params} fullWidth helperText={null} />,
+                                        textField: { fullWidth: true, helperText: null },
                                     }}
                                     sx={{ width: '100%' }}
                                 />
@@ -171,7 +170,7 @@ export default function ExportToCSV() {
                                     value={toMonth}
                                     onChange={(newValue) => setToMonth(newValue)}
                                     slotProps={{
-                                        textField: (params) => <TextField {...params} fullWidth helperText={null} />,
+                                        textField: { fullWidth: true, helperText: null },
                                     }}
                                     sx={{ width: '100%' }}
                                 />

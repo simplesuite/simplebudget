@@ -164,7 +164,7 @@ export default function SignUpPage() {
                     >
                         <Grid container rowSpacing={2}>
                             <Grid size={12} sx={{ my: 5 }}>
-                                <Stack direction='row' alignItems='center'>
+                                <Stack direction='row' sx={{ alignItems: "center" }}>
                                     <img
                                         height='50'
                                         src={logo}
@@ -191,7 +191,7 @@ export default function SignUpPage() {
                                         <Typography variant='body2'>NOTE - if you are signing up on a self-hosted instance, there is no email verification. Just click the link below and sign in.</Typography>
                                     </Grid>
                                     <Grid size={12} sx={{ mb: 0, pb: 1 }}>
-                                        <Typography variant='body2' display='inline'>Otherwise, click <Button sx={{ m: 0, p: 0 }} size='small' onClick={handleRedirectSignUp}>HERE</Button> to go to the sign in page.</Typography>
+                                        <Typography variant='body2' sx={{ display: "inline" }}>Otherwise, click <Button sx={{ m: 0, p: 0 }} size='small' onClick={handleRedirectSignUp}>HERE</Button> to go to the sign in page.</Typography>
 
                                     </Grid>
                                 </>
@@ -281,7 +281,7 @@ export default function SignUpPage() {
                                         <Button color='secondary' fullWidth variant='contained' disabled={!validateForm()} type='submit' sx={{ mt: 1 }}>Sign Up</Button>
                                     </Grid>
                                     <Grid size={12}>
-                                        <Typography display='inline' variant='body2'>Already have an account? </Typography>
+                                        <Typography sx={{ display: "inline" }} variant='body2'>Already have an account? </Typography>
                                         <Button size='small' onClick={handleRedirectSignUp}>Sign In</Button>
                                     </Grid>
                                 </>

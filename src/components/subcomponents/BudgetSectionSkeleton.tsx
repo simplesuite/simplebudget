@@ -13,14 +13,14 @@ export default function BudgetSectionSkeleton({ rows = 3 }: { rows?: number }) {
         <Paper elevation={CARD_ELEVATION} sx={{ ...cardSx, width: '100%' }}>
             <Box sx={{ p: 2 }}>
                 {/* Header */}
-                <Box display='flex' justifyContent='space-between' alignItems='center' sx={{ mb: 1.5 }}>
+                <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", mb: 1.5 }}>
                     <Skeleton variant='text' width='40%' height={28} />
                     <Skeleton variant='rounded' width={90} height={24} sx={{ borderRadius: 999 }} />
                 </Box>
                 {/* Rows */}
                 {Array.from({ length: rows }).map((_, i) => (
                     <Box key={i} sx={{ mb: i < rows - 1 ? 1.5 : 0 }}>
-                        <Box display='flex' justifyContent='space-between'>
+                        <Box sx={{ display: "flex", justifyContent: "space-between" }}>
                             <Skeleton variant='text' width='35%' />
                             <Skeleton variant='text' width='20%' />
                         </Box>

@@ -226,7 +226,7 @@ export default function EditCategory() {
             >
                 <Box sx={{ bgcolor: 'background.paper', overflow: 'auto', minHeight: '100%' }} component='form' onSubmit={handleSubmit}>
                     <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <Stack direction='row' alignItems='center' spacing={1}>
+                        <Stack direction='row' sx={{ alignItems: "center" }} spacing={1}>
                             <IconButton size='small' onClick={(e) => setAnchorEl(e.currentTarget)}>
                                 <MoreVertIcon />
                             </IconButton>
@@ -260,7 +260,7 @@ export default function EditCategory() {
                                                 htmlInput: { step: 'any' },
                                             }}
                                             placeholder='Budget Amount' label="Budget Amount" />
-                                        <Box display='flex' alignItems='center' gap={0.5} sx={{ mb: 1 }}>
+                                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 1 }}>
                                             <HistoryIcon fontSize='small' color='action' />
                                             <Typography variant='body2' color='text.secondary'>
                                                 1 month ago: {histLoading ? '...' : oneMonthAgo !== null ? formatter.format(oneMonthAgo) : 'N/A'}
@@ -271,7 +271,7 @@ export default function EditCategory() {
                                         </Box>
                                     </>
                                     : null}
-                                <Stack direction='row' justifyContent='space-between' alignItems='flex-start' spacing={1}>
+                                <Stack direction='row' sx={{ justifyContent: "space-between", alignItems: "flex-start" }} spacing={1}>
                                     <Box sx={{ flexGrow: 1, minWidth: 0 }}>
                                         <CategorySummary
                                             planned={Number(categoryAmount) || 0}
@@ -349,7 +349,7 @@ export default function EditCategory() {
                                                                 <React.Fragment key={row.recordID}>
                                                                     <ListItem disablePadding divider={index < arr.length - 1}>
                                                                         <ListItemButton onClick={() => openTransaction(row.recordID)} sx={rowHoverSx}>
-                                                                            <Grid container columnSpacing={1} alignItems='center' sx={{ width: '100%' }}>
+                                                                            <Grid container columnSpacing={1} sx={{ alignItems: "center", width: '100%' }}>
                                                                                 <Grid size={1.3}>
                                                                                     <Avatar sx={{ ml: -1, fontSize: 15, textAlign: 'center', bgcolor: 'text.secondary' }}>
                                                                                         {dayjs(row.transactionDate).format('MMM DD')}
@@ -359,7 +359,7 @@ export default function EditCategory() {
                                                                                     <Typography sx={{ mt: 0.5, ml: 0.5 }} style={{ overflow: "hidden", textOverflow: "ellipsis" }} variant='body1'>{row.title}</Typography>
                                                                                 </Grid>
                                                                                 <Grid size="auto" sx={{ textAlign: 'right' }}>
-                                                                                    <Typography color={row.transactionType === 'expense' ? 'error.main' : 'success.main'} style={{ overflow: "hidden", textOverflow: "ellipsis" }} display='inline' variant='body1'>
+                                                                                    <Typography color={row.transactionType === 'expense' ? 'error.main' : 'success.main'} style={{ overflow: "hidden", textOverflow: "ellipsis" }} sx={{ display: "inline" }} variant='body1'>
                                                                                         {(row.transactionType === 'expense' ? '-' : '+') + formatter.format(row.amount)}
                                                                                     </Typography>
                                                                                 </Grid>
@@ -404,7 +404,7 @@ export default function EditCategory() {
                     <ListItemText
                         primary='Balance Category'
                         secondary={`Set the planned amount to match what you've ${currentSectionType === 'income' ? 'earned' : 'spent'} so far (${formatter.format(balanceTarget)}).`}
-                        secondaryTypographyProps={{ variant: 'caption' }}
+                        slotProps={{ secondary: { variant: 'caption' } }}
                     />
                 </MenuItem>
                 <MenuItem onClick={handleAllocateClick} disabled={offline} sx={{ alignItems: 'flex-start', py: 1, maxWidth: 320, whiteSpace: 'normal' }}>
@@ -412,7 +412,7 @@ export default function EditCategory() {
                     <ListItemText
                         primary='Allocate Rest of Budget'
                         secondary={`Assign all unbudgeted income to this category (${formatter.format(allocateTarget)}).`}
-                        secondaryTypographyProps={{ variant: 'caption' }}
+                        slotProps={{ secondary: { variant: 'caption' } }}
                     />
                 </MenuItem>
                 <MenuItem onClick={handleDeleteClick} disabled={offline}>

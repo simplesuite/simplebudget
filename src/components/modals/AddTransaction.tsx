@@ -379,7 +379,7 @@ export default function AddTransaction() {
                                                     renderInput={(params) => <TextField required onFocus={handleFocus} margin="none" {...params} label="Category" />}
                                                     renderOption={(props, option) => (
                                                         <li {...props} key={option.id}>
-                                                            <Box display='flex' justifyContent='space-between' width='100%' gap={1}>
+                                                            <Box sx={{ display: "flex", justifyContent: "space-between", width: "100%", gap: 1 }}>
                                                                 <span>{option.label}</span>
                                                                 <Typography variant='body2' color={option.remaining < 0 ? 'error.main' : 'text.secondary'} sx={{ flexShrink: 0 }}>{formatter.format(option.remaining)}</Typography>
                                                             </Box>
