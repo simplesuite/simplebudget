@@ -5,11 +5,13 @@ import Stack from "@mui/material/Stack";
 import { useTableStore } from "../store/tableStore";
 import { useModalStore } from "../store/modalStore";
 import ListItem from "@mui/material/ListItem";
-import Grid from '@mui/material/Grid';
 import List from '@mui/material/List';
 import Divider from "@mui/material/Divider";
 import dayjs from "dayjs";
 import Box from '@mui/material/Box';
+import ButtonBase from '@mui/material/ButtonBase';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import { useDesktopLayout } from '../lib/useDesktopLayout';
 import ListItemButton from '@mui/material/ListItemButton';
 import Chip from '@mui/material/Chip';
 import Avatar from '@mui/material/Avatar';
@@ -32,39 +34,20 @@ const formatter = new Intl.NumberFormat('en-US', {
 
 export default function TransactionsPage() {
     const transactionsArray = useTableStore(s => s.transactions)
-    const [filteredTransactions, setFilteredTransactions] = React.useState(transactionsArray)
-    React.useEffect(() => {
-        filterTransactions(searchText)
-    }, [transactionsArray])
-    const [searchText, setSearchText] = React.useState('')
-    function setText(event: any) {
-        setSearchText(event.target.value)
-        filterTransactions(event.target.value)
-    }
-    const categoryArray = useTableStore(s => s.categories)
-    const sectionsArray = useTableStore(s => s.sections)
-    const filterTransactions = (targetText: string) => {
-        const q = targetText.trim().toLowerCase();
-        if (q.length === 0) {
-            setFilteredTransactions(transactionsArray)
-            return
-        }
-        const filtered = transactionsArray.filter((data) => {
-            const category = categoryArray.find(c => c.recordID === data.categoryID)
-            const section = sectionsArray.find(s => s.recordID === category?.sectionID)
-            const haystack = [
-                data.title,
-                String(data.amount),
-                category?.categoryName,
-                section?.sectionName,
-            ]
-                .filter(Boolean)
-                .join(' ')
-                .toLowerCase()
-            return haystack.indexOf(q) !== -1
-        })
-        setFilteredTransactions(filtered)
-    }
+    const [searchText, setSearchText] = React.useState('');
+    const categoryArray = useTableStore(s => s.categories);
+    const sectionsArray = useTableStore(s => s.sections);
+    const desktop = useDesktopLayout();
+    const query = searchText.trim().toLowerCase();
+    const filteredTransactions = query ? transactionsArray.filter(transaction => {
+        const category = categoryArray.find(item => item.recordID === transaction.categoryID);
+        const section = sectionsArray.find(item => item.recordID === category?.sectionID);
+        return [transaction.title, transaction.amount, category?.categoryName, section?.sectionName]
+            .filter(value => value != null)
+            .join(' ')
+            .toLowerCase()
+            .includes(query);
+    }) : transactionsArray;
     const setCurrentTransaction = useModalStore(s => s.setCurrentTransaction)
     const setOpenEditTransaction = useModalStore(s => s.setEditTransaction)
     const openTransaction = (trsID: string) => {
@@ -117,65 +100,61 @@ export default function TransactionsPage() {
     });
     const earlierTransactions = categorizedTransactions.filter(t => dayjs(t.transactionDate).isBefore(lastWeekStart));
 
-    const renderCategorizedRow = (row: typeof categorizedTransactions[0], index: number, arr: typeof categorizedTransactions) => (
-        <React.Fragment key={row.recordID}>
-            <ListItem disablePadding divider={index < arr.length - 1}>
-                <ListItemButton onClick={() => openTransaction(row.recordID)} sx={rowHoverSx}>
-                    <Grid size={12} container columnSpacing={1} alignItems='center' sx={{ width: '100%' }}>
-                        <Grid size={1.3}>
-                            <Avatar sx={{ ml: -1, fontSize: 15, textAlign: 'center', bgcolor: 'text.secondary' }}>
-                                {dayjs(row.transactionDate).format('MMM DD')}
-                            </Avatar>
-                        </Grid>
-                        <Grid size='grow'>
-                            <Typography sx={{ mt: 0.5 }} style={{ overflow: "hidden", textOverflow: "ellipsis" }}
-                                variant='body1'>{row.title}</Typography>
-                            <Chip size='small'
-                                label={categoryArray.find(x => x.recordID === row.categoryID)?.categoryName}
-                                sx={(theme) => {
-                                    const category = categoryArray.find(x => x.recordID === row.categoryID)
-                                    const section = sectionsArray.find(x => x.recordID === category?.sectionID)
-                                    return {
-                                        backgroundColor:
-                                            section?.sectionType === 'expense' ? alpha(theme.palette.warning.main, 0.2) : alpha(theme.palette.success.main, 0.2)
-                                    }
-                                }}
-                            />
-                        </Grid>
-                        <Grid size='auto' sx={{ textAlign: 'right' }}>
-                            <Typography color={row.transactionType === 'expense' ? 'error.main' : 'success.main'} style={{ overflow: "hidden", textOverflow: "ellipsis" }} display='inline'
-                                variant='body1'>{(row.transactionType === 'expense' ? '-' : '+') + formatter.format(row.amount)}</Typography>
-                        </Grid>
-                    </Grid>
-                </ListItemButton>
-            </ListItem>
-        </React.Fragment>
-    );
+    const columns = 'minmax(0, 2fr) minmax(0, 1.3fr) 96px minmax(100px, 0.7fr) 20px';
+    const renderRow = (row: typeof transactionsArray[number], index: number, rows: typeof transactionsArray) => {
+        const category = categoryArray.find(item => item.recordID === row.categoryID);
+        const section = sectionsArray.find(item => item.recordID === category?.sectionID);
+        const uncategorized = row.categoryID === null;
+        const expense = row.transactionType === 'expense';
+        const date = dayjs(row.transactionDate).format('MMM DD');
+        const name = <Typography variant={desktop ? 'body2' : 'body1'} sx={{ fontWeight: desktop ? 600 : undefined }} noWrap title={row.title}>{row.title}</Typography>;
+        const categoryChip = (
+            <Chip
+                size="small"
+                label={uncategorized ? 'Uncategorized' : category?.categoryName || 'Unknown category'}
+                color={uncategorized ? 'warning' : 'default'}
+                variant={desktop ? 'outlined' : 'filled'}
+                sx={{ maxWidth: '100%', bgcolor: !desktop && !uncategorized ? theme => alpha(
+                    section?.sectionType === 'expense' ? theme.palette.warning.main : theme.palette.success.main, 0.2
+                ) : undefined }}
+            />
+        );
+        const amount = (
+            <Typography variant={desktop ? 'body2' : 'body1'} color={expense ? (desktop ? 'text.primary' : 'error.main') : 'success.main'}
+                sx={{ textAlign: 'right', fontWeight: desktop ? 700 : undefined, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
+                {(expense ? '-' : '+') + formatter.format(row.amount)}
+            </Typography>
+        );
 
-    const renderUncategorizedRow = (row: typeof uncategorizedTransactions[0], index: number, arr: typeof uncategorizedTransactions) => (
-        <React.Fragment key={row.recordID}>
-            <ListItem disablePadding divider={index < arr.length - 1}>
-                <ListItemButton onClick={() => openTransaction(row.recordID)} sx={rowHoverSx}>
-                    <Grid size={12} container columnSpacing={1} alignItems='center' sx={{ width: '100%' }}>
-                        <Grid size={1.3}>
-                            <Avatar sx={{ ml: -1, fontSize: 15, textAlign: 'center', bgcolor: 'text.secondary' }}>
-                                {dayjs(row.transactionDate).format('MMM DD')}
-                            </Avatar>
-                        </Grid>
-                        <Grid size='auto' sx={{ flexGrow: 1 }}>
-                            <Typography sx={{ mt: 0.5 }} style={{ overflow: "hidden", textOverflow: "ellipsis" }}
-                                variant='body1'>{row.title}</Typography>
-                            <Chip size='small' label='Uncategorized' color='warning' />
-                        </Grid>
-                        <Grid size='auto' sx={{ textAlign: 'right' }}>
-                            <Typography color={row.transactionType === 'expense' ? 'error.light' : 'success.light'} style={{ overflow: "hidden", textOverflow: "ellipsis" }} display='inline'
-                                variant='body1'>{(row.transactionType === 'expense' ? '-' : '+') + formatter.format(row.amount)}</Typography>
-                        </Grid>
-                    </Grid>
+        return (
+            <ListItem key={row.recordID} disablePadding divider={index < rows.length - 1}>
+                <ListItemButton
+                    onClick={() => openTransaction(row.recordID)}
+                    sx={{
+                        ...rowHoverSx, display: 'grid', alignItems: 'center',
+                        gridTemplateColumns: desktop ? columns : '42px minmax(0, 1fr) auto',
+                        gap: desktop ? 1.5 : 1, px: desktop ? 2.5 : 1.5, minHeight: desktop ? 52 : 56,
+                    }}
+                >
+                    {desktop ? (
+                        <>
+                            {name}
+                            <Box sx={{ minWidth: 0 }}>{categoryChip}</Box>
+                            <Typography variant="body2" color="text.secondary">{date}</Typography>
+                            {amount}
+                            <ChevronRightIcon fontSize="small" color="action" />
+                        </>
+                    ) : (
+                        <>
+                            <Avatar sx={{ fontSize: 13, textAlign: 'center', bgcolor: 'text.secondary' }}>{date}</Avatar>
+                            <Box sx={{ minWidth: 0 }}>{name}{categoryChip}</Box>
+                            {amount}
+                        </>
+                    )}
                 </ListItemButton>
             </ListItem>
-        </React.Fragment>
-    );
+        );
+    };
 
     type SectionConfig = {
         key: string;
@@ -184,10 +163,11 @@ export default function TransactionsPage() {
         expanded: boolean;
         setExpanded: (v: boolean) => void;
         storageKey: string;
-        color?: string;
+        color?: 'warning' | 'success';
     };
 
     const sections: SectionConfig[] = [
+        { key: 'uncategorized', label: 'Uncategorized', transactions: uncategorizedTransactions, expanded: uncategorizedExpanded, setExpanded: setUncategorizedExpanded, storageKey: 'txUncategorizedExpanded', color: 'warning' },
         { key: 'upcoming', label: 'Upcoming', transactions: upcomingTransactions, expanded: upcomingExpanded, setExpanded: setUpcomingExpanded, storageKey: 'txUpcomingExpanded', color: 'success' },
         { key: 'today', label: 'Today', transactions: todayTransactions, expanded: todayExpanded, setExpanded: setTodayExpanded, storageKey: 'txTodayExpanded' },
         { key: 'yesterday', label: 'Yesterday', transactions: yesterdayTransactions, expanded: yesterdayExpanded, setExpanded: setYesterdayExpanded, storageKey: 'txYesterdayExpanded' },
@@ -196,104 +176,76 @@ export default function TransactionsPage() {
     ];
 
     return (
-        <>
-            <Box display='flex' flexDirection='column' alignItems='center'>
-                <Stack spacing={2} alignItems="stretch" sx={{ maxWidth: 600, width: '100%' }}>
-                    <TextField
-                        fullWidth
-                        size='small'
-                        value={searchText}
-                        onChange={(event: any) => setText(event)}
-                        type="search"
-                        label="Search Transactions"
-                        slotProps={{
-                            input: {
-                                startAdornment: (
-                                    <InputAdornment position="start">
-                                        <SearchIcon />
-                                    </InputAdornment>
-                                ),
-                            },
-                        }}
-                    />
+        <Stack spacing={2} sx={{ maxWidth: desktop ? 'none' : 600, width: '100%', mx: 'auto' }}>
+            <TextField
+                fullWidth
+                size="small"
+                value={searchText}
+                onChange={event => setSearchText(event.target.value)}
+                type="search"
+                label="Search transactions"
+                sx={desktop ? { maxWidth: 400, '& .MuiOutlinedInput-root': { bgcolor: 'background.paper' } } : undefined}
+                slotProps={{
+                    input: {
+                        startAdornment: <InputAdornment position="start"><SearchIcon /></InputAdornment>,
+                    },
+                }}
+            />
 
-                    {transactionsArray.length === 0 ? (
-                        <EmptyState
-                            icon={<ReceiptLongIcon />}
-                            title='No transactions yet'
-                            description='Transactions you add will show up here, grouped by date.'
-                        />
-                    ) : filteredTransactions.length === 0 ? (
-                        <EmptyState
-                            icon={<SearchOffIcon />}
-                            title='No matches'
-                            description={`Nothing matched "${searchText.trim()}". Try a different search.`}
-                        />
-                    ) : (
-                        <>
-                            {uncategorizedTransactions.length > 0 && (
-                                <Box>
-                                    <Box
-                                        onClick={() => { const next = !uncategorizedExpanded; setUncategorizedExpanded(next); try { localStorage.setItem('txUncategorizedExpanded', String(next)); } catch { } }}
-                                        sx={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            cursor: 'pointer',
-                                            mb: 0.5,
-                                            px: 1,
-                                            py: 0.5,
-                                            borderRadius: 1,
-                                            '&:hover': { opacity: 0.7 },
-                                        }}
-                                    >
-                                        {uncategorizedExpanded ? <ExpandLessIcon fontSize="small" color="warning" /> : <ExpandMoreIcon fontSize="small" color="warning" />}
-                                        <Typography variant="body2" color="warning.main" sx={{ ml: 0.5, fontWeight: 600 }}>
-                                            Uncategorized ({uncategorizedTransactions.length})
-                                        </Typography>
+            {transactionsArray.length === 0 ? (
+                <EmptyState icon={<ReceiptLongIcon />} title="No transactions yet"
+                    description="Transactions you add will show up here, grouped by date." />
+            ) : filteredTransactions.length === 0 ? (
+                <EmptyState icon={<SearchOffIcon />} title="No matches"
+                    description={`Nothing matched "${searchText.trim()}". Try a different search.`} />
+            ) : (
+                sections.filter(section => section.transactions.length > 0).map(section => (
+                    <Box key={section.key}>
+                        <ButtonBase
+                            aria-expanded={section.expanded}
+                            onClick={() => {
+                                const expanded = !section.expanded;
+                                section.setExpanded(expanded);
+                                try { localStorage.setItem(section.storageKey, String(expanded)); } catch { }
+                            }}
+                            sx={{
+                                justifyContent: 'flex-start', gap: 0.5, mb: 0.5, px: 1, py: 0.5, borderRadius: 1,
+                                '&:hover': { bgcolor: 'action.hover' },
+                                '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+                            }}
+                        >
+                            {section.expanded
+                                ? <ExpandLessIcon fontSize="small" color={section.color} />
+                                : <ExpandMoreIcon fontSize="small" color={section.color} />}
+                            <Typography variant="body2" color={section.color ? `${section.color}.main` : 'text.secondary'} sx={{ fontWeight: 700 }}>
+                                {section.label} ({section.transactions.length})
+                            </Typography>
+                        </ButtonBase>
+                        <Collapse in={section.expanded}>
+                            <Paper
+                                variant={desktop ? 'outlined' : 'elevation'}
+                                elevation={desktop ? 0 : CARD_ELEVATION}
+                                sx={{ ...cardSx, overflow: desktop ? 'hidden' : undefined }}
+                            >
+                                {desktop && (
+                                    <Box sx={{
+                                        display: 'grid', gridTemplateColumns: columns, gap: 1.5, px: 2.5, py: 1,
+                                        bgcolor: 'action.hover', borderBottom: 1, borderColor: 'divider',
+                                    }}>
+                                        {['Transaction', 'Category', 'Date', 'Amount'].map(label => (
+                                            <Typography key={label} variant="caption" color="text.secondary"
+                                                sx={{ fontWeight: 600, textAlign: label === 'Amount' ? 'right' : 'left' }}>
+                                                {label}
+                                            </Typography>
+                                        ))}
                                     </Box>
-                                    <Collapse in={uncategorizedExpanded}>
-                                        <Paper elevation={CARD_ELEVATION} sx={{ ...cardSx, width: '100%' }}>
-                                            <List dense disablePadding>
-                                                {uncategorizedTransactions.map((row, index, arr) => renderUncategorizedRow(row, index, arr))}
-                                            </List>
-                                        </Paper>
-                                    </Collapse>
-                                </Box>
-                            )}
-
-                            {sections.filter(s => s.transactions.length > 0).map(section => (
-                                <Box key={section.key}>
-                                    <Box
-                                        onClick={() => { const next = !section.expanded; section.setExpanded(next); try { localStorage.setItem(section.storageKey, String(next)); } catch { } }}
-                                        sx={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            cursor: 'pointer',
-                                            mb: 0.5,
-                                            px: 1,
-                                            py: 0.5,
-                                            borderRadius: 1,
-                                            '&:hover': { opacity: 0.7 },
-                                        }}
-                                    >
-                                        {section.expanded ? <ExpandLessIcon fontSize="small" color={section.color as any || undefined} /> : <ExpandMoreIcon fontSize="small" color={section.color as any || undefined} />}
-                                        <Typography variant="body2" color={section.color ? `${section.color}.main` : 'text.secondary'} sx={{ ml: 0.5, fontWeight: 600 }}>
-                                            {section.label} ({section.transactions.length})
-                                        </Typography>
-                                    </Box>
-                                    <Collapse in={section.expanded}>
-                                        <Paper elevation={CARD_ELEVATION} sx={{ ...cardSx, width: '100%' }}>
-                                            <List dense disablePadding>
-                                                {section.transactions.map((row, index, arr) => renderCategorizedRow(row, index, arr))}
-                                            </List>
-                                        </Paper>
-                                    </Collapse>
-                                </Box>
-                            ))}
-                        </>
-                    )}
-                </Stack>
-            </Box>
-        </>
-    )
+                                )}
+                                <List dense disablePadding>{section.transactions.map(renderRow)}</List>
+                            </Paper>
+                        </Collapse>
+                    </Box>
+                ))
+            )}
+        </Stack>
+    );
 }

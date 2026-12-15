@@ -1,5 +1,4 @@
 import React from 'react';
-import TextField from "@mui/material/TextField";
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -21,7 +20,7 @@ import { supaCategories, supaSections, supaTransactionsFromCategories } from "..
 import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
-import { CSVLink } from "react-csv";
+import { encodeCsv } from "../../lib/csv";
 
 export default function ExportToCSV() {
     const setLoadingOpen = useGlobalStore(s => s.setMainLoading);
@@ -33,8 +32,7 @@ export default function ExportToCSV() {
     const setSnackText = useGlobalStore(s => s.setSnackBarText);
     const setSnackSev = useGlobalStore(s => s.setSnackBarSeverity);
     const setSnackOpen = useGlobalStore(s => s.setSnackBarOpen);
-    const [allExportData, setAllExportData] = React.useState<any[]>([]);
-    const [generated, setGenerated] = React.useState(false);
+    const [csv, setCsv] = React.useState<string | null>(null);
     const [errorText, setErrorText] = React.useState('');
     const theme = useTheme();
     const bigger = useMediaQuery(theme.breakpoints.up('sm'));
@@ -102,22 +100,25 @@ export default function ExportToCSV() {
                 const section = category
                     ? allSections.find(s => s.recordID === category.sectionID)
                     : null;
-                return {
-                    budgetYear: section?.sectionYear ?? '',
-                    budgetMonth: section?.sectionMonth ?? '',
-                    sectionName: section?.sectionName ?? '',
-                    sectionType: section?.sectionType ?? '',
-                    categoryName: category?.categoryName ?? '',
-                    categoryBudgeted: section?.sectionType === 'expense' ? -category?.amount : category?.amount,
-                    transactionDate: dayjs(tx.transactionDate).format('MM/DD/YYYY'),
-                    transactionType: tx.transactionType,
-                    transactionAmount: tx.transactionType === 'expense' ? -tx.amount : tx.amount,
-                    transactionTitle: tx.title,
-                };
+                return [
+                    section?.sectionYear,
+                    section?.sectionMonth,
+                    section?.sectionName,
+                    section?.sectionType,
+                    category?.categoryName,
+                    category?.amount == null ? null : (section?.sectionType === 'expense' ? -Number(category.amount) : Number(category.amount)),
+                    dayjs(tx.transactionDate).format('MM/DD/YYYY'),
+                    tx.transactionType,
+                    tx.transactionType === 'expense' ? -Number(tx.amount) : Number(tx.amount),
+                    tx.title,
+                ];
             });
 
-            setAllExportData(exportRows);
-            setGenerated(true);
+            setCsv(encodeCsv([
+                ['budgetYear', 'budgetMonth', 'sectionName', 'sectionType', 'categoryName',
+                    'categoryBudgeted', 'transactionDate', 'transactionType', 'transactionAmount', 'transactionTitle'],
+                ...exportRows,
+            ]));
             setSnackSev('success');
             setSnackText('Export generated!');
             setSnackOpen(true);
@@ -131,8 +132,7 @@ export default function ExportToCSV() {
 
     React.useEffect(() => {
         if (exportCSV) return;
-        setGenerated(false);
-        setAllExportData([]);
+        setCsv(null);
         setErrorText('');
     }, [exportCSV]);
 
@@ -158,7 +158,7 @@ export default function ExportToCSV() {
                                     value={fromMonth}
                                     onChange={(newValue) => setFromMonth(newValue)}
                                     slotProps={{
-                                        textField: (params) => <TextField {...params} fullWidth helperText={null} />,
+                                        textField: { fullWidth: true, helperText: null },
                                     }}
                                     sx={{ width: '100%' }}
                                 />
@@ -170,7 +170,7 @@ export default function ExportToCSV() {
                                     value={toMonth}
                                     onChange={(newValue) => setToMonth(newValue)}
                                     slotProps={{
-                                        textField: (params) => <TextField {...params} fullWidth helperText={null} />,
+                                        textField: { fullWidth: true, helperText: null },
                                     }}
                                     sx={{ width: '100%' }}
                                 />
@@ -180,16 +180,18 @@ export default function ExportToCSV() {
                 </DialogContent>
                 <Box sx={{ mx: 1, mt: 0.5 }}><Typography color='error'>{errorText}</Typography></Box>
                 <DialogActions>
-                    {generated ?
-                        <CSVLink
-                            data={allExportData}
-                            filename={"budgetData.csv"}
-                            onClick={() => setExportCSV(false)}
-                            className="MuiButtonBase-root MuiButton-root MuiButton-contained MuiButton-containedPrimary"
-                            target="_blank"
-                        >
+                    {csv !== null ?
+                        <Button fullWidth variant="contained" onClick={() => {
+                            const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }));
+                            const link = document.createElement('a');
+                            link.href = url;
+                            link.download = 'budgetData.csv';
+                            link.click();
+                            setTimeout(() => URL.revokeObjectURL(url), 1000);
+                            setExportCSV(false);
+                        }}>
                             Download Export
-                        </CSVLink>
+                        </Button>
                         :
                         <Button fullWidth startIcon={<DownloadIcon />} type='submit' variant='contained'>Export</Button>
                     }

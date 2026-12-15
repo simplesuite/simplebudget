@@ -99,7 +99,7 @@ export default function ResetPasswordPage() {
                 >
                     <Grid container rowSpacing={2}>
                         <Grid size={12} sx={{ my: 5 }}>
-                            <Stack direction='row' alignItems='center'>
+                            <Stack direction='row' sx={{ alignItems: "center" }}>
                                 <img
                                     height='50'
                                     src={logo}

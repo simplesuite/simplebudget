@@ -3,7 +3,6 @@ import { createTheme, type Theme } from "@mui/material/styles";
 // Registers x-date-pickers component slots (e.g. MuiPickersOutlinedInput) onto
 // the MUI theme `components` type so we can style the DatePicker inputs below.
 import type { } from "@mui/x-date-pickers/themeAugmentation";
-import { getSupabaseStorageKey } from "../lib/supabase";
 
 // Brand colors — unchanged. simpleBudget keeps its own theme color.
 export const primaryMain = '#4c809e';
@@ -194,34 +193,6 @@ if (localStorage.getItem("userTheme") === null) {
     localStorage.setItem("userTheme", "dark");
 }
 
-let user: any;
-let auth: string;
-try {
-    const storageKey = getSupabaseStorageKey();
-    const raw = localStorage.getItem(storageKey);
-    if (raw) {
-        const parsed = JSON.parse(raw);
-        user = parsed?.user ?? null;
-        // In newer supabase-js, user may be stored separately at <key>-user
-        if (!user) {
-            const userRaw = localStorage.getItem(storageKey + '-user');
-            if (userRaw) {
-                const userParsed = JSON.parse(userRaw);
-                user = userParsed?.user ?? null;
-            }
-        }
-    }
-} catch {
-    user = null;
-}
-
-if (user && user.aud === 'authenticated') {
-    auth = 'true';
-} else {
-    user = { id: '' };
-    auth = 'false';
-}
-
 interface GlobalState {
     themeAtom: string | null;
     setThemeAtom: (val: string | null) => void;
@@ -258,11 +229,11 @@ export const useGlobalStore = create<GlobalState>((set) => ({
     setSnackBarSeverity: (val) => set({ snackBarSeverity: val }),
     snackBarOpen: false,
     setSnackBarOpen: (val) => set({ snackBarOpen: val }),
-    authAtom: auth,
+    authAtom: 'false',
     setAuthAtom: (val) => set({ authAtom: val }),
     currentUser: {
-        recordID: user.id || '',
-        fullName: localStorage.getItem('fullName'),
+        recordID: '',
+        fullName: null,
         userType: 'free',
     },
     setCurrentUser: (val) => set({ currentUser: val }),

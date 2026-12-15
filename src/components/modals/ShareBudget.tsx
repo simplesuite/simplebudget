@@ -16,7 +16,8 @@ import CloseIcon from '@mui/icons-material/Close';
 import IconButton from "@mui/material/IconButton";
 import { supabase } from "../../lib/supabase";
 import { ensureSession } from "../extras/ensureSession";
-import { v4 as uuidv4 } from "uuid";
+import { getBudgetScope } from "../../lib/budgetScope";
+import { v4 as uuidv4, validate as isUuid } from "uuid";
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
@@ -58,6 +59,7 @@ export default function ShareBudget() {
     const bigger = useMediaQuery(theme.breakpoints.up('sm'));
     const [scanning, setScanning] = React.useState(false);
     const scannerRef = React.useRef<Html5Qrcode | null>(null);
+    const scanRequest = React.useRef<symbol | null>(null);
     const scannerContainerId = 'qr-reader';
     const [sharedUsers, setSharedUsers] = React.useState<SharedUser[]>([]);
     const [loadingShared, setLoadingShared] = React.useState(false);
@@ -68,23 +70,52 @@ export default function ShareBudget() {
     const [shareLoading, setShareLoading] = React.useState(false);
 
     const startScanner = async () => {
+        const scope = getBudgetScope();
+        const request = Symbol();
+        scanRequest.current = request;
+        const isCurrent = () => scanRequest.current === request &&
+            useModalStore.getState().shareBudget && scope === getBudgetScope() &&
+            useTableStore.getState().currentBudgetAndMonth.budgetID === currentBudgetDetails.budgetID;
+        let resolved = false;
+        setErrorText('');
+        setPendingShareUser(null);
         setScanning(true);
         // Small delay to let the DOM element render
         setTimeout(async () => {
+            if (!isCurrent()) return;
             try {
                 const html5QrCode = new Html5Qrcode(scannerContainerId);
                 scannerRef.current = html5QrCode;
                 await html5QrCode.start(
                     { facingMode: "environment" },
                     { fps: 10, qrbox: { width: 200, height: 200 } },
-                    (decodedText) => {
-                        // QR scanned — share directly with the scanned user ID
-                        handleShareUser(decodedText);
-                        stopScanner();
+                    async (decodedText) => {
+                        if (resolved || !isCurrent()) return;
+                        resolved = true;
+                        await stopScanner();
+                        if (!isCurrent()) return;
+                        const recordID = decodedText.trim().toLowerCase();
+                        if (!isUuid(recordID) || recordID === user.recordID) {
+                            setErrorText('Scan another SimpleSuite user’s QR code.');
+                            return;
+                        }
+                        const { data, error } = await supabase
+                            .from('users')
+                            .select('recordID, fullName, email')
+                            .eq('recordID', recordID)
+                            .maybeSingle();
+                        if (!isCurrent()) return;
+                        if (error || !data) {
+                            setErrorText('No user found for this QR code.');
+                            return;
+                        }
+                        setPendingShareUser({ recordID, fullName: data.fullName || '', email: data.email || '' });
                     },
                     () => { } // ignore scan failures
                 );
+                if (!isCurrent() && scannerRef.current === html5QrCode) await stopScanner();
             } catch (err) {
+                if (!isCurrent()) return;
                 console.error('QR Scanner error:', err);
                 setScanning(false);
                 setErrorText('Could not access camera');
@@ -93,12 +124,13 @@ export default function ShareBudget() {
     };
 
     const stopScanner = async () => {
-        if (scannerRef.current) {
-            try {
-                await scannerRef.current.stop();
-                scannerRef.current.clear();
-            } catch (e) { /* ignore */ }
+        const scanner = scannerRef.current;
+        if (scanner?.isScanning) {
             scannerRef.current = null;
+            try {
+                await scanner.stop();
+                scanner.clear();
+            } catch { /* The scanner may already be stopping. */ }
         }
         setScanning(false);
     };
@@ -106,7 +138,8 @@ export default function ShareBudget() {
     // Cleanup scanner when modal closes
     React.useEffect(() => {
         if (!open) {
-            stopScanner();
+            scanRequest.current = null;
+            void stopScanner();
             setSearchQuery('');
             setErrorText('');
             setSharedUsers([]);
@@ -114,7 +147,15 @@ export default function ShareBudget() {
             setPendingShareUser(null);
             setRecentUsers([]);
         }
-    }, [open]);
+        return () => {
+            scanRequest.current = null;
+            void stopScanner();
+        };
+    }, [open, currentBudgetDetails.budgetID]);
+
+    React.useEffect(() => {
+        setPendingShareUser(null);
+    }, [currentBudgetDetails.budgetID]);
 
     // Fetch shared users when modal opens
     React.useEffect(() => {
@@ -187,22 +228,31 @@ export default function ShareBudget() {
 
     const handleShareUser = async (userID: string) => {
         const targetID = userID.trim();
-        if (!targetID) return;
+        if (!isUuid(targetID)) return;
         if (targetID === user.recordID) {
             setErrorText("You can't share a budget with yourself");
             return;
         }
         setShareLoading(true);
         setErrorText('');
+        const scope = getBudgetScope();
         const newShare = {
             recordID: uuidv4(),
             budgetID: currentBudgetDetails.budgetID,
             sharedToID: targetID,
         };
-        await ensureSession();
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!scope || scope !== getBudgetScope() || session?.user.id !== scope.accountID ||
+            !useModalStore.getState().shareBudget ||
+            useTableStore.getState().currentBudgetAndMonth.budgetID !== newShare.budgetID) {
+            setShareLoading(false);
+            return;
+        }
         const { error } = await supabase
             .from('shared')
-            .insert(newShare);
+            .insert(newShare)
+            .setHeader('Authorization', 'Bearer ' + session.access_token);
+        if (scope !== getBudgetScope()) return;
         if (error) {
             setErrorText(error.message);
             setShareLoading(false);
@@ -219,6 +269,8 @@ export default function ShareBudget() {
     };
 
     const handleSearchUsers = async (query: string) => {
+        scanRequest.current = null;
+        void stopScanner();
         setSearchQuery(query);
         setPendingShareUser(null);
         if (query.trim().length < 2) {
@@ -257,7 +309,7 @@ export default function ShareBudget() {
                                 {scanning ? (
                                     <Box>
                                         <div id={scannerContainerId} style={{ width: '100%' }} />
-                                        <Button fullWidth size='small' color='error' onClick={stopScanner} sx={{ mt: 1 }}>
+                                        <Button fullWidth size='small' color='error' onClick={() => { scanRequest.current = null; void stopScanner(); }} sx={{ mt: 1 }}>
                                             Stop Scanner
                                         </Button>
                                     </Box>
@@ -363,7 +415,8 @@ export default function ShareBudget() {
                                 <Grid size={12}>
                                     <Box sx={{ p: 2, borderRadius: 2, bgcolor: 'action.hover' }}>
                                         <Typography variant="body2" sx={{ mb: 1.5 }}>
-                                            Share this budget with <strong>{pendingShareUser.fullName || pendingShareUser.email}</strong>?
+                                            Share this budget with <strong>{pendingShareUser.fullName || pendingShareUser.email || pendingShareUser.recordID}</strong>?
+                                            {pendingShareUser.fullName && pendingShareUser.email && <> ({pendingShareUser.email})</>}
                                         </Typography>
                                         <Stack direction="row" spacing={1}>
                                             <Button

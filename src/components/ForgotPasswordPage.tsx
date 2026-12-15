@@ -77,7 +77,7 @@ export default function ForgotPasswordPage() {
                 >
                     <Grid container rowSpacing={2}>
                         <Grid size={12} sx={{ my: 5 }}>
-                            <Stack direction='row' alignItems='center'>
+                            <Stack direction='row' sx={{ alignItems: "center" }}>
                                 <img
                                     height='50'
                                     src={logo}
@@ -136,7 +136,7 @@ export default function ForgotPasswordPage() {
                                     </Button>
                                 </Grid>
                                 <Grid size={12}>
-                                    <Typography display='inline' variant='body2'>Remember your password? </Typography>
+                                    <Typography sx={{ display: "inline" }} variant='body2'>Remember your password? </Typography>
                                     <Button size='small' onClick={() => navigate('/login', { replace: true })}>Sign In</Button>
                                 </Grid>
                             </>

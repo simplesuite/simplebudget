@@ -1,3 +1,4 @@
+import { getBudgetScope } from './budgetScope';
 import { useNotificationStore } from '../store/notificationStore';
 
 /**
@@ -68,9 +69,10 @@ function buildNotificationBody(dueTomorrow: any[]): string {
  * Only fires once per calendar day.
  */
 export function checkAndNotify(transactions: any[]): void {
+    const scope = getBudgetScope();
     const store = useNotificationStore.getState();
 
-    if (!store.enabled) return;
+    if (!scope || !store.enabled) return;
     if (!notificationsSupported()) return;
     if (Notification.permission !== 'granted') return;
 
@@ -91,9 +93,10 @@ export function checkAndNotify(transactions: any[]): void {
         // constructor is blocked on Android and most mobile browsers. The SW
         // approach works universally (desktop + mobile).
         if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.getRegistration().then((reg) => {
+            void navigator.serviceWorker.getRegistration().then((reg) => {
+                if (scope !== getBudgetScope()) return;
                 if (reg) {
-                    reg.showNotification(title, {
+                    return reg.showNotification(title, {
                         body,
                         icon: '/android-chrome-192x192.png',
                         tag: 'transaction-due-reminder',
@@ -102,7 +105,7 @@ export function checkAndNotify(transactions: any[]): void {
                     // Fallback for desktop if SW isn't registered yet
                     new Notification(title, { body, icon: '/android-chrome-192x192.png', tag: 'transaction-due-reminder' });
                 }
-            });
+            }).catch(error => console.warn('Failed to show notification:', error));
         } else {
             // No SW support at all — use the constructor (desktop only)
             new Notification(title, { body, icon: '/android-chrome-192x192.png', tag: 'transaction-due-reminder' });

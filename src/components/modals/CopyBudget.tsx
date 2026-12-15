@@ -1,5 +1,4 @@
 import React from 'react';
-import TextField from "@mui/material/TextField";
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -149,7 +148,7 @@ export default function CopyBudget() {
             >
                 <Box sx={{ bgcolor: 'background.paper', height: '100%' }} component='form' onSubmit={handleSubmit}>
                     <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <Stack direction='row' alignItems='center' spacing={1}>
+                        <Stack direction='row' sx={{ alignItems: "center" }} spacing={1}>
                             <div>Copy Budget Outline</div>
                         </Stack>
                         <IconButton onClick={() => setOpenCopyBudget(false)}><CloseIcon /></IconButton>
@@ -170,7 +169,7 @@ export default function CopyBudget() {
                                             setFromMonth(newValue);
                                         }}
                                         slotProps={{
-                                            textField: (params) => <TextField {...params} fullWidth helperText={null} />,
+                                            textField: { fullWidth: true, helperText: null },
                                         }}
                                         sx={{ width: '100%' }}
                                     />
@@ -186,7 +185,7 @@ export default function CopyBudget() {
                                             setToMonth(newValue);
                                         }}
                                         slotProps={{
-                                            textField: (params) => <TextField {...params} fullWidth helperText={null} />,
+                                            textField: { fullWidth: true, helperText: null },
                                         }}
                                         sx={{ width: '100%' }}
                                     />

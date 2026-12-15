@@ -106,7 +106,7 @@ export default function SupabaseConfigPage() {
                 }}>
                     <Grid container rowSpacing={2}>
                         <Grid size={12}>
-                            <Stack direction='row' alignItems='center' spacing={1}>
+                            <Stack direction='row' sx={{ alignItems: "center" }} spacing={1}>
                                 <IconButton
                                     aria-label="back to login"
                                     onClick={() => navigate('/login')}

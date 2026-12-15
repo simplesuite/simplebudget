@@ -109,13 +109,15 @@ You may notice there aren't any issues in here. Feel free to add some if you wis
 
 ### Quick Start (Development)
 
+Use Node.js 22.12 or later on the Node 22 line, Node 24, or Node 26 and later.
+
 ```bash
 # Clone the repo
 git clone https://github.com/simplesuite/simplebudget.git
 cd simplebudget
 
 # Install dependencies
-npm install
+npm ci
 
 # Start dev server (http://localhost:3000)
 npm run dev

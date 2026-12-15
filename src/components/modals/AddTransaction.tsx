@@ -1,3 +1,4 @@
+import { getBudgetScope } from '../../lib/budgetScope';
 import React from 'react';
 import TextField from "@mui/material/TextField";
 import Dialog from '@mui/material/Dialog';
@@ -72,6 +73,9 @@ export default function AddTransaction() {
     const [splitArr, setSplitArr] = React.useState(splitArrDef);
     const [transactionDate, setTransactionDate] = React.useState<Dayjs | null>(dayjs())
     const categoryGroups = useCategoryGroups();
+    const selectedCategory = categoryGroups.find(category => category.id === transactionCategory?.id);
+    const splitCategoryNames = [...new Set<string>(splitArr.flatMap(row => row.cat?.label ? [row.cat.label] : []))];
+    const splitTitlePlaceholder = splitCategoryNames.length > 1 ? 'Use each split’s category' : splitCategoryNames[0];
     const setTransactionsArray = useTableStore(s => s.setTransactions)
     const setSnackText = useGlobalStore(s => s.setSnackBarText);
     const setSnackSev = useGlobalStore(s => s.setSnackBarSeverity);
@@ -81,41 +85,31 @@ export default function AddTransaction() {
     const [errorText, setErrorText] = React.useState('')
     const theme = useTheme();
     const bigger = useMediaQuery(theme.breakpoints.up('sm'));
-    const verifyInputs = () => {
-        if (transactionTitle === '' || transactionTitle === null) {
-            setErrorText('Please enter a title')
-            return false
-        }
-        if (transactionDate === null) {
-            setErrorText('Please enter a date')
-            return false
-        }
-        return true
-    }
     async function handleSubmit(event: any) {
+        const scope = getBudgetScope();
+        const active = () => scope === getBudgetScope();
         event.preventDefault();
         if (currentBudget.budgetID === undefined) {
             setErrorText('You need to create a budget first! Go to the settings page, click \'Select Budget\'')
             return
         }
         setErrorText('')
-        if (!verifyInputs()) {
+        if (transactionDate === null) {
+            setErrorText('Please enter a date')
             return
         }
-        setLoadingOpen(true)
+        const customTitle = transactionTitle.trim() ? transactionTitle : '';
         // Session refresh happens in the background sync — no need to block here
         if (splitBool) {
             const splitTotal = splitArr.reduce((acc, obj) => acc + Number(obj.transAmount), 0);
             if (Math.abs(Number(transactionAmount) - splitTotal) > 0.01) {
                 setErrorText('Must allocate full amount!')
-                setLoadingOpen(false)
                 return
             }
 
             // Validate all splits have a category selected
             if (splitArr.some(row => row.cat === null || row.cat === undefined)) {
                 setErrorText('Please select a category for each split')
-                setLoadingOpen(false)
                 return
             }
 
@@ -125,16 +119,18 @@ export default function AddTransaction() {
                     budgetID: currentBudget.budgetID,
                     categoryID: row.cat.id,
                     amount: Math.round(Number(row.transAmount) * 100) / 100,
-                    title: transactionTitle + ' ' + transactionAmount + ' split',
+                    title: customTitle ? `${customTitle} ${transactionAmount} split` : row.cat.label,
                     transactionDate: dayjs(transactionDate).valueOf() !== null ? dayjs(transactionDate).valueOf() : dayjs().valueOf(),
                     transactionType: transactionType,
                     creatorID: currentUserData.recordID,
                 }
             })
 
+            setLoadingOpen(true)
             try {
                 for (const x of addTransactions) {
                     const result = await insertTransactionWithOfflineSupport(x);
+                    if (!active()) return;
                     if (!result.success) {
                         setErrorText(result.error || 'Failed to save transaction')
                         setLoadingOpen(false)
@@ -148,25 +144,40 @@ export default function AddTransaction() {
                 setSnackText(navigator.onLine ? 'Transactions Added!' : 'Transactions saved offline — will sync when online!')
                 setSnackOpen(true)
             } catch (err: any) {
+                if (!active()) return;
                 setErrorText(err.message || 'Failed to save split transactions')
                 setLoadingOpen(false)
                 return
             }
             return
-        } //the typical un-split transaction
+        }
+        if (!selectedCategory) {
+            setErrorText('Please select a category')
+            return
+        }
+        setLoadingOpen(true)
         let newTransaction = {
             recordID: uuidv4(),
             budgetID: currentBudget.budgetID,
-            //@ts-ignore
-            categoryID: transactionCategory === null ? null : transactionCategory.id,
+            categoryID: selectedCategory.id,
             //@ts-ignore
             amount: transactionAmount === '' ? 0 : Math.round(transactionAmount * 100) / 100,
-            title: transactionTitle,
+            title: customTitle || selectedCategory.label,
             transactionDate: dayjs(transactionDate).valueOf() !== null ? dayjs(transactionDate).valueOf() : dayjs().valueOf(),
             transactionType: transactionType,
             creatorID: currentUserData.recordID,
         };
-        const result = await insertTransactionWithOfflineSupport(newTransaction);
+        let result;
+        try {
+            result = await insertTransactionWithOfflineSupport(newTransaction);
+        } catch {
+            if (active()) {
+                setErrorText('Unable to save the transaction to this browser.');
+                setLoadingOpen(false);
+            }
+            return;
+        }
+        if (!active()) return;
         if (!result.success) {
             setErrorText(result.error || 'Failed to save transaction')
             setLoadingOpen(false)
@@ -296,9 +307,10 @@ export default function AddTransaction() {
                             title={transactionTitle}
                             onTitleChange={setTransactionTitle}
                             titleLabel={splitBool ? 'Overall Title' : 'Title'}
-                            titleRequired
+                            titlePlaceholder={splitBool ? splitTitlePlaceholder : selectedCategory?.label}
                             showCategory={!splitBool}
-                            category={transactionCategory}
+                            categoryRequired
+                            category={selectedCategory ?? null}
                             onCategoryChange={setTransactionCategory}
                             categoryGroups={categoryGroups}
                         />
@@ -367,7 +379,7 @@ export default function AddTransaction() {
                                                     renderInput={(params) => <TextField required onFocus={handleFocus} margin="none" {...params} label="Category" />}
                                                     renderOption={(props, option) => (
                                                         <li {...props} key={option.id}>
-                                                            <Box display='flex' justifyContent='space-between' width='100%' gap={1}>
+                                                            <Box sx={{ display: "flex", justifyContent: "space-between", width: "100%", gap: 1 }}>
                                                                 <span>{option.label}</span>
                                                                 <Typography variant='body2' color={option.remaining < 0 ? 'error.main' : 'text.secondary'} sx={{ flexShrink: 0 }}>{formatter.format(option.remaining)}</Typography>
                                                             </Box>

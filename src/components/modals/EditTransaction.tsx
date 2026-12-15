@@ -1,3 +1,4 @@
+import { invalidateTrends } from '../../lib/trendsQueryClient';
 import React from 'react';
 import TextField from "@mui/material/TextField";
 import Dialog from '@mui/material/Dialog';
@@ -107,6 +108,7 @@ export default function EditTransaction() {
             }
             let newArr = transactionsArray.filter(function (el) { return el.recordID !== currentTransactionID; });
             setTransactionsArray(newArr);
+            if (currentTransactionDetails?.categoryID) invalidateTrends(currentTransactionDetails.budgetID);
             setOpenEditTransaction(false)
             setLoadingOpen(false)
             setSnackSev('success')
@@ -167,6 +169,9 @@ export default function EditTransaction() {
                     return obj;
                 });
                 setTransactionsArray(newArr);
+                if (currentTransactionDetails?.categoryID || transactionCategory) {
+                    invalidateTrends(currentTransactionDetails?.budgetID);
+                }
                 setOpenEditTransaction(false)
                 setLoadingOpen(false)
                 setSnackSev('success')
@@ -199,7 +204,7 @@ export default function EditTransaction() {
             >
                 <Box sx={{ bgcolor: 'background.paper', height: '100%' }} component='form' onSubmit={handleSubmit}>
                     <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <Stack direction='row' alignItems='center' spacing={1}>
+                        <Stack direction='row' sx={{ alignItems: "center" }} spacing={1}>
                             <IconButton
                                 size='small'
                                 aria-label="more"

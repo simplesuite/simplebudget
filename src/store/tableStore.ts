@@ -1,29 +1,13 @@
 import { create } from "zustand";
 import dayjs from "dayjs";
 
-let currentBudget = {
-    budgetID: '1',
-    year: Number(dayjs().format('YYYY')),
+import { getBudgetScope, readBudgetCache, writeBudgetCache } from "../lib/budgetScope";
+
+export const defaultBudgetPeriod = () => ({
+    budgetID: undefined,
+    year: dayjs().year(),
     month: dayjs().format('MMMM'),
-};
-
-if (localStorage.getItem('currentBudget')) {
-    currentBudget = JSON.parse(localStorage.getItem('currentBudget')!);
-    if ((currentBudget as any).year === undefined) {
-        currentBudget.year = Number(dayjs().format('YYYY'));
-        currentBudget.month = dayjs().format('MMMM');
-        localStorage.setItem('currentBudget', JSON.stringify(currentBudget));
-    }
-}
-
-// Load cached data from localStorage for offline-first startup
-function loadCached(key: string): any[] {
-    try {
-        const raw = localStorage.getItem(key);
-        if (raw) return JSON.parse(raw);
-    } catch (e) { /* ignore */ }
-    return [];
-}
+});
 
 interface TableState {
     shared: any;
@@ -43,22 +27,58 @@ interface TableState {
 export const useTableStore = create<TableState>((set) => ({
     shared: null,
     setShared: (val) => set({ shared: val }),
-    budgets: loadCached('cachedBudgets'),
+    budgets: [],
     setBudgets: (val) => set((state) => ({
         budgets: typeof val === 'function' ? val(state.budgets) : val,
     })),
-    currentBudgetAndMonth: currentBudget,
-    setCurrentBudgetAndMonth: (val) => set({ currentBudgetAndMonth: val }),
-    transactions: loadCached('cachedTransactions'),
+    currentBudgetAndMonth: defaultBudgetPeriod(),
+    setCurrentBudgetAndMonth: (val) => {
+        writeBudgetCache(getBudgetScope(), 'selection', val);
+        set(({ currentBudgetAndMonth }) => {
+            const changed = currentBudgetAndMonth.budgetID !== val.budgetID ||
+                currentBudgetAndMonth.year !== val.year || currentBudgetAndMonth.month !== val.month;
+            return {
+                currentBudgetAndMonth: val,
+                ...(changed ? { sections: [], categories: [], transactions: [] } : {}),
+            };
+        });
+    },
+    transactions: [],
     setTransactions: (val) => set((state) => ({
         transactions: typeof val === 'function' ? val(state.transactions) : val,
     })),
-    categories: loadCached('cachedCategories'),
+    categories: [],
     setCategories: (val) => set((state) => ({
         categories: typeof val === 'function' ? val(state.categories) : val,
     })),
-    sections: loadCached('cachedSections'),
+    sections: [],
     setSections: (val) => set((state) => ({
         sections: typeof val === 'function' ? val(state.sections) : val,
     })),
 }));
+
+// Mounted components can retain their actions across an await. Bind the actions
+// to the scope that rendered them so an old response cannot update a new session.
+export function resetBudgetTable() {
+    const scope = getBudgetScope();
+    const initial = useTableStore.getInitialState();
+    function forScope<T>(action: (value: T) => void) {
+        return (value: T) => {
+            if (scope && scope === getBudgetScope()) action(value);
+        };
+    }
+    useTableStore.setState({
+        shared: null,
+        currentBudgetAndMonth: readBudgetCache(scope, 'selection') ?? defaultBudgetPeriod(),
+        budgets: readBudgetCache(scope, 'budgets') ?? [],
+        sections: [],
+        categories: [],
+        transactions: [],
+        setShared: forScope(initial.setShared),
+        setCurrentBudgetAndMonth: forScope(initial.setCurrentBudgetAndMonth),
+        setBudgets: forScope(initial.setBudgets),
+        setSections: forScope(initial.setSections),
+        setCategories: forScope(initial.setCategories),
+        setTransactions: forScope(initial.setTransactions),
+    });
+}

@@ -2,19 +2,19 @@ import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
-import reportWebVitals from './reportWebVitals';
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import CircularProgress from '@mui/material/CircularProgress';
 import Box from '@mui/material/Box';
 import { registerSW } from 'virtual:pwa-register';
 import { usePwaStore } from './store/pwaStore';
 
-// Core route components loaded eagerly so they work offline without needing
-// the service worker to have cached their chunks individually.
+// Keep the most frequently used screens in the main bundle.
 import BudgetPage from "./components/BudgetPage";
 import TransactionsPage from "./components/TransactionsPage";
-import AnalyticsPage from "./components/AnalyticsPage";
 import SettingsPage from "./components/SettingsPage";
+
+// The production service worker precaches this chunk so analytics stays available offline.
+const AnalyticsPage = lazy(() => import("./components/AnalyticsPage"));
 
 // Auth pages can stay lazy — they require network anyway
 const LoginPage = lazy(() => import("./components/LoginPage"));
@@ -50,7 +50,7 @@ window.addEventListener('focus', () => {
 });
 
 const PageLoader = () => (
-    <Box display="flex" justifyContent="center" alignItems="center" minHeight="60vh">
+    <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: "60vh" }}>
         <CircularProgress />
     </Box>
 );
@@ -79,5 +79,3 @@ root.render(
         </BrowserRouter>
     </React.StrictMode>
 );
-
-reportWebVitals();

@@ -1,6 +1,4 @@
-import React from 'react';
 import Paper from "@mui/material/Paper";
-import Grid from '@mui/material/Grid';
 import Typography from '@mui/material/Typography';
 import Button from '@mui/material/Button';
 import List from '@mui/material/List';
@@ -12,13 +10,12 @@ import { useTableStore } from "../../store/tableStore";
 import PlaylistAddIcon from '@mui/icons-material/PlaylistAdd';
 import IconButton from "@mui/material/IconButton";
 import LinearProgress, { linearProgressClasses } from "@mui/material/LinearProgress";
-import { styled, useTheme } from "@mui/material/styles";
-import useMediaQuery from "@mui/material/useMediaQuery";
+import { styled } from "@mui/material/styles";
+import { useDesktopLayout } from "../../lib/useDesktopLayout";
 import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
 import GlobalJS from "../extras/GlobalJS";
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
-import { alpha } from '@mui/material/styles';
 import Chip from '@mui/material/Chip';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import CategoryIcon from '@mui/icons-material/Category';
@@ -38,7 +35,9 @@ const BorderLinearProgress = styled(LinearProgress)(({ theme }) => ({
     },
 }));
 
-export default function BudgetSection(sectionID: any) {
+const desktopColumns = 'minmax(0, 1.5fr) repeat(3, minmax(0, 1fr))';
+
+export default function BudgetSection({ sectionID }: { sectionID: string }) {
     const setAddNewCategory = useModalStore(s => s.setAddCategory)
     const setSection = useModalStore(s => s.setCurrentSection)
     const setCategory = useModalStore(s => s.setCurrentCategory)
@@ -47,27 +46,24 @@ export default function BudgetSection(sectionID: any) {
     const sectionsArray = useTableStore(s => s.sections)
     const categoriesArray = useTableStore(s => s.categories)
     const { grabCategorySum } = GlobalJS();
-    const theme = useTheme();
-    const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
-    const [categoryArray, setCategoryArray] = React.useState(categoriesArray.filter(x => x.sectionID === sectionID.sectionID))
-    let section = sectionsArray.find(x => x.recordID === sectionID.sectionID)
-    React.useEffect(() => {
-        setCategoryArray(categoriesArray.filter(x => x.sectionID === sectionID.sectionID))
-    }, [categoriesArray])
+    const isDesktop = useDesktopLayout();
+    const selectedCategory = useModalStore(s => s.currentCategory);
+    const categoryArray = categoriesArray.filter(category => category.sectionID === sectionID);
+    const section = sectionsArray.find(item => item.recordID === sectionID);
 
     const openAddCategory = () => {
-        setSection(sectionID.sectionID)
+        setSection(sectionID)
         setAddNewCategory(true)
     }
     const openCategory = (categoryID: string) => {
-        setSection(sectionID.sectionID)
+        setSection(sectionID)
         setCategory(categoryID)
         if (!isDesktop) {
             setOpenEditCategory(true)
         }
     }
     const openSection = () => {
-        setSection(sectionID.sectionID)
+        setSection(sectionID)
         setOpenEditSection(true)
     }
     function progPercent(catID: string, amount: number) {
@@ -100,21 +96,22 @@ export default function BudgetSection(sectionID: any) {
 
     return (
         <>
-            <Paper elevation={CARD_ELEVATION} sx={{ ...cardSx, width: '100%' }}>
+            <Paper
+                elevation={isDesktop ? 0 : CARD_ELEVATION}
+                variant={isDesktop ? 'outlined' : 'elevation'}
+                sx={{ ...cardSx, width: '100%', overflow: isDesktop ? 'hidden' : undefined }}
+            >
                 <Box sx={{ width: '100%' }}>
                     {/* Section header: name + at-a-glance remaining/planned chip */}
                     <Box
-                        display='flex'
-                        alignItems='center'
-                        justifyContent='space-between'
-                        gap={1}
-                        sx={{ px: 2, pt: 1.25, pb: 0.5 }}
+                        sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1, px: 2, pt: isDesktop ? 1.5 : 1.25, pb: isDesktop ? 1.5 : 0.5 }}
                     >
                         <Typography
                             style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-                            color='text.secondary'
-                            variant='h6'
-                            sx={{ fontWeight: 600, minWidth: 0 }}
+                            component="h3"
+                            color={isDesktop ? 'text.primary' : 'text.secondary'}
+                            variant={isDesktop ? 'subtitle1' : 'h6'}
+                            sx={{ fontWeight: isDesktop ? 700 : 600, minWidth: 0 }}
                         >
                             {section?.sectionName}
                         </Typography>
@@ -144,6 +141,18 @@ export default function BudgetSection(sectionID: any) {
                         )}
                     </Box>
 
+                    {isDesktop && categoryArray.length > 0 && (
+                        <Box sx={{
+                            display: 'grid', gridTemplateColumns: desktopColumns, gap: 1, px: 2, py: 0.75,
+                            bgcolor: 'action.hover', borderTop: 1, borderBottom: 1, borderColor: 'divider',
+                        }}>
+                            {['Category', 'Planned', isIncome ? 'Earned' : 'Spent', 'Remaining'].map((label, index) => (
+                                <Typography key={label} variant="caption" color="text.secondary" sx={{ fontWeight: 600, textAlign: index ? 'right' : 'left' }}>
+                                    {label}
+                                </Typography>
+                            ))}
+                        </Box>
+                    )}
                     {categoryArray.length > 0 ? (
                         <List sx={{ width: '100%', pb: 0.5, pt: 0 }}>
                             {sortedCategories.map((row) => {
@@ -154,48 +163,80 @@ export default function BudgetSection(sectionID: any) {
                                 const over = !isIncome && remaining < -0.001;
                                 return (
                                     <ListItem disablePadding key={row.recordID} divider>
-                                        <ListItemButton onClick={() => openCategory(row.recordID)} sx={{ py: 1, ...rowHoverSx }}>
-                                            <Box sx={{ width: '100%' }}>
-                                                {/* Line 1: name (+ over-budget icon) + remaining headline */}
-                                                <Box display='flex' alignItems='baseline' justifyContent='space-between' gap={1}>
-                                                    <Box display='flex' alignItems='center' gap={0.5} sx={{ minWidth: 0 }}>
-                                                        {over && (
-                                                            <WarningAmberIcon
-                                                                color='error'
-                                                                sx={{ fontSize: 16, flexShrink: 0 }}
-                                                            />
-                                                        )}
+                                        <ListItemButton
+                                            onClick={() => openCategory(row.recordID)}
+                                            selected={isDesktop && selectedCategory === row.recordID}
+                                            aria-pressed={isDesktop ? selectedCategory === row.recordID : undefined}
+                                            sx={{ py: isDesktop ? 1.25 : 1, ...rowHoverSx }}
+                                        >
+                                            {isDesktop ? (
+                                                <Box sx={{
+                                                    display: 'grid', gridTemplateColumns: desktopColumns, alignItems: 'center',
+                                                    gap: 1, width: '100%', fontVariantNumeric: 'tabular-nums',
+                                                }}>
+                                                    <Box sx={{ minWidth: 0 }}>
+                                                        <Typography variant="body2" sx={{ fontWeight: 600 }} noWrap title={row.categoryName}>{row.categoryName}</Typography>
+                                                        <BorderLinearProgress
+                                                            variant="determinate"
+                                                            aria-label={`${row.categoryName} budget ${isIncome ? 'earned' : 'used'}`}
+                                                            value={Math.min(Math.max(pct, 0), 100)}
+                                                            color={over ? 'error' : 'primary'}
+                                                            sx={{ mt: 0.625, height: 4, maxWidth: 136 }}
+                                                        />
+                                                    </Box>
+                                                    {[row.amount, used, remaining].map((value, index) => (
+                                                        <Typography key={index} variant="body2" sx={{
+                                                            textAlign: 'right', overflowWrap: 'anywhere',
+                                                            color: index === 2 && over ? 'error.main' : 'text.primary',
+                                                            fontWeight: index === 2 ? 700 : 400,
+                                                        }}>
+                                                            {formatter.format(value)}
+                                                        </Typography>
+                                                    ))}
+                                                </Box>
+                                            ) : (
+                                                <Box sx={{ width: '100%' }}>
+                                                    {/* Line 1: name (+ over-budget icon) + remaining headline */}
+                                                    <Box sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 1 }}>
+                                                        <Box sx={{ display: "flex", alignItems: "center", gap: 0.5, minWidth: 0 }}>
+                                                            {over && (
+                                                                <WarningAmberIcon
+                                                                    color='error'
+                                                                    sx={{ fontSize: 16, flexShrink: 0 }}
+                                                                />
+                                                            )}
+                                                            <Typography
+                                                                variant='body1'
+                                                                sx={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}
+                                                            >
+                                                                {row.categoryName}
+                                                            </Typography>
+                                                        </Box>
                                                         <Typography
                                                             variant='body1'
-                                                            sx={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}
+                                                            sx={{ fontWeight: 600, flexShrink: 0 }}
+                                                            color={over ? 'error.main' : (remaining <= 0.001 ? 'success.main' : 'text.primary')}
                                                         >
-                                                            {row.categoryName}
+                                                            {formatter.format(remaining)}
                                                         </Typography>
                                                     </Box>
-                                                    <Typography
-                                                        variant='body1'
-                                                        sx={{ fontWeight: 600, flexShrink: 0 }}
-                                                        color={over ? 'error.main' : (remaining <= 0.001 ? 'success.main' : 'text.primary')}
-                                                    >
-                                                        {formatter.format(remaining)}
-                                                    </Typography>
+                                                    {/* Line 2: spent-of-planned + percent */}
+                                                    <Box sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 1, mt: 0.25, mb: 0.5 }}>
+                                                        <Typography variant='caption' color='text.secondary' sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
+                                                            {formatter.format(used)} {isIncome ? 'earned of' : 'spent of'} {formatter.format(row.amount)}
+                                                        </Typography>
+                                                        <Typography variant='caption' sx={{ flexShrink: 0 }} color={over ? 'error.main' : 'text.secondary'}>
+                                                            {Math.round(Math.max(pct, 0))}% {isIncome ? 'earned' : 'used'}
+                                                        </Typography>
+                                                    </Box>
+                                                    {/* Line 3: progress bar */}
+                                                    <BorderLinearProgress
+                                                        variant='determinate'
+                                                        value={Math.min(Math.max(pct, 0), 100)}
+                                                        color={over ? 'error' : 'primary'}
+                                                    />
                                                 </Box>
-                                                {/* Line 2: spent-of-planned + percent */}
-                                                <Box display='flex' alignItems='baseline' justifyContent='space-between' gap={1} sx={{ mt: 0.25, mb: 0.5 }}>
-                                                    <Typography variant='caption' color='text.secondary' sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }}>
-                                                        {formatter.format(used)} {isIncome ? 'earned of' : 'spent of'} {formatter.format(row.amount)}
-                                                    </Typography>
-                                                    <Typography variant='caption' sx={{ flexShrink: 0 }} color={over ? 'error.main' : 'text.secondary'}>
-                                                        {Math.round(Math.max(pct, 0))}% {isIncome ? 'earned' : 'used'}
-                                                    </Typography>
-                                                </Box>
-                                                {/* Line 3: progress bar */}
-                                                <BorderLinearProgress
-                                                    variant='determinate'
-                                                    value={Math.min(Math.max(pct, 0), 100)}
-                                                    color={over ? 'error' : 'primary'}
-                                                />
-                                            </Box>
+                                            )}
                                         </ListItemButton>
                                     </ListItem>
                                 );
@@ -210,9 +251,9 @@ export default function BudgetSection(sectionID: any) {
                         />
                     )}
 
-                    <Box display='flex' justifyContent='space-between' sx={{ mx: 0.5, mb: 0 }}>
+                    <Box sx={{ display: "flex", justifyContent: "space-between", mx: isDesktop ? 1 : 0.5, py: isDesktop ? 0.375 : 0 }}>
                         <Button size='small' variant='text' startIcon={<PlaylistAddIcon />} onClick={openAddCategory}>Add Category</Button>
-                        <IconButton sx={{ ml: 2 }} onClick={openSection} size='small'><MoreHorizIcon /></IconButton>
+                        <IconButton sx={{ ml: 2 }} onClick={openSection} size='small' aria-label={`Edit ${section?.sectionName || 'section'}`}><MoreHorizIcon /></IconButton>
                     </Box>
                 </Box>
             </Paper>

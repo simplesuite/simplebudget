@@ -77,7 +77,7 @@ export default function SwipeableNet({ slides }: SwipeableNetProps) {
                 </Box>
             </Box>
             {count > 1 && (
-                <Box display='flex' justifyContent='center' gap={0.75} sx={{ mt: 1 }}>
+                <Box sx={{ display: "flex", justifyContent: "center", gap: 0.75, mt: 1 }}>
                     {slides.map((_, i) => (
                         <Box
                             key={i}

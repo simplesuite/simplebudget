@@ -1,3 +1,4 @@
+import { desktopLayoutQuery } from '../lib/useDesktopLayout';
 import React from 'react';
 import { Switch, alpha } from "@mui/material";
 import { useGlobalStore, dialogPaperStyles } from "../store/globalStore";
@@ -23,7 +24,8 @@ import Chip from '@mui/material/Chip';
 import DeleteIcon from '@mui/icons-material/Delete';
 import ShareIcon from '@mui/icons-material/Share';
 import ListAltIcon from '@mui/icons-material/ListAlt';
-import { supabase, getSupabaseStorageKey } from "../lib/supabase";
+import { supabase, SUPABASE_URL, getSupabaseStorageKey } from "../lib/supabase";
+import { updateBudgetSession } from '../lib/budgetSession';
 import { redirectToCheckout, redirectToBillingPortal, useEntitlement } from "../lib/checkout";
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import QrCodeIcon from '@mui/icons-material/QrCode';
@@ -52,12 +54,7 @@ import { notificationsSupported, requestNotificationPermission } from '../lib/no
 import { pushSupported, subscribeToPush, unsubscribeFromPush } from '../lib/pushSubscription';
 import ConnectionCard from './subcomponents/ConnectionCard';
 
-function getInitials(name: string | null): string {
-    if (!name) return '?';
-    const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-    return parts[0][0]?.toUpperCase() || '?';
-}
+import UserAvatar from './subcomponents/UserAvatar';
 
 export default function SettingsPage() {
     const setLoadingOpen = useGlobalStore(s => s.setMainLoading)
@@ -214,9 +211,15 @@ export default function SettingsPage() {
     };
 
     async function supaLogOut() {
-        try { await supabase.auth.signOut(); } catch { /* ignore network errors */ }
-        // Always clear local session so logout works even when offline
-        localStorage.removeItem(getSupabaseStorageKey());
+        const storageKey = getSupabaseStorageKey();
+        updateBudgetSession(SUPABASE_URL);
+        try { await supabase.auth.signOut({ scope: 'local' }); } finally {
+            localStorage.removeItem(storageKey);
+            localStorage.removeItem(storageKey + '-user');
+            localStorage.removeItem('fullName');
+            updateBudgetSession(SUPABASE_URL);
+            navigate("/login", { replace: true });
+        }
     }
 
     const handleOpenDeleteDialog = () => {
@@ -279,7 +282,7 @@ export default function SettingsPage() {
     React.useEffect(() => { setSlideCheck(currentTheme === 'dark'); }, [currentTheme]);
 
     const navigate = useNavigate();
-    const fnLogout = () => { supaLogOut(); navigate("/login", { replace: true }); };
+    const fnLogout = () => { void supaLogOut().catch(() => undefined); };
 
     const copyUserID = async () => {
         await navigator.clipboard
@@ -304,7 +307,7 @@ export default function SettingsPage() {
     React.useEffect(() => { window.scrollTo(0, 0); }, []);
 
     if (entitlementLoading) {
-        return <Box display="flex" justifyContent="center" alignItems="center" sx={{ mt: 8 }}><CircularProgress /></Box>;
+        return <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", mt: 8 }}><CircularProgress /></Box>;
     }
 
     const subscriptionLabel = subscriptionState === 'active' ? 'Pro'
@@ -317,8 +320,15 @@ export default function SettingsPage() {
 
     return (
         <>
-            <Box display="flex" flexDirection="column" alignItems="center" sx={{ pb: 4 }}>
-                <Stack spacing={2.5} alignItems="stretch" sx={{ maxWidth: 560, width: '100%' }}>
+            <Box sx={{ display: "flex", flexDirection: "column", alignItems: "center", pb: 4 }}>
+                <Box sx={{
+                    display: 'grid', gap: 2.5, width: '100%', maxWidth: 560,
+                    [desktopLayoutQuery]: {
+                        maxWidth: 'none', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                        '& > .MuiPaper-root:not(.MuiAlert-root)': { border: 1, borderColor: 'divider', boxShadow: 'none' },
+                        '& > .MuiAlert-root': { gridColumn: '1 / -1' },
+                    },
+                }}>
 
                     {/* ─── Connection Card ─── */}
                     <ConnectionCard />
@@ -326,19 +336,15 @@ export default function SettingsPage() {
                     {/* ─── Profile Card ─── */}
                     <Paper elevation={4} sx={{ borderRadius: 4, p: 3 }}>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2.5, mb: 2.5 }}>
-                            <Avatar
-                                src={`https://api.dicebear.com/9.x/shapes/svg?seed=${currentUserDetails.recordID}`}
+                            <UserAvatar
+                                user={currentUserDetails}
                                 sx={{
                                     width: 72,
                                     height: 72,
                                     fontSize: '1.6rem',
-                                    fontWeight: 700,
-                                    bgcolor: theme.palette.primary.main,
-                                    color: theme.palette.primary.contrastText,
                                     boxShadow: `0 4px 14px ${alpha(theme.palette.primary.main, 0.25)}`,
-                                }}>
-                                {getInitials(currentUserDetails.fullName)}
-                            </Avatar>
+                                }}
+                            />
                             <Box sx={{ flex: 1, minWidth: 0 }}>
                                 <Typography variant="h6" sx={{ fontWeight: 700, lineHeight: 1.2 }} noWrap>
                                     {currentUserDetails.fullName || 'User'}
@@ -571,7 +577,7 @@ export default function SettingsPage() {
                         </Stack>
                     </Paper>
 
-                </Stack>
+                </Box>
             </Box>
 
             <ShareBudget />

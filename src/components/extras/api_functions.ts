@@ -74,11 +74,3 @@ export const supaShared = async (value: string) => {
     if (error) console.error('supaShared:', error.message);
     return data;
 };
-
-export const supaUsers = async () => {
-    const { data, error } = await supabase
-        .from('users')
-        .select();
-    if (error) console.error('supaUsers:', error.message);
-    return data;
-};
