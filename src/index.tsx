@@ -2,7 +2,6 @@ import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
-import reportWebVitals from './reportWebVitals';
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import CircularProgress from '@mui/material/CircularProgress';
 import Box from '@mui/material/Box';
@@ -80,5 +79,3 @@ root.render(
         </BrowserRouter>
     </React.StrictMode>
 );
-
-reportWebVitals();
