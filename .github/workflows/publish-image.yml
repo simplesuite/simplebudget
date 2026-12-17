@@ -1,0 +1,24 @@
+name: Publish image
+
+# Publishes ghcr.io/simplesuite/simplebudget for self-hosting:
+#   release published  ->  <version>, <major.minor> and latest
+#   push to master     ->  edge
+on:
+  push:
+    branches: [master]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    uses: simplesuite/simplesuite-selfhost/.github/workflows/publish-frontend.yml@master
+    with:
+      app: simplebudget
+    permissions:
+      contents: read
+      packages: write
