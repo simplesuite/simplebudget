@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/simpleBudget.png" alt="simpleBudget screenshot" width="250" />
+  <img src="public/simpleBudget.png" alt="simpleBudget logo" width="250" />
 </p>
 
 <h1 align="center">simpleBudget</h1>
@@ -60,21 +60,21 @@ Everything not listed here is free on the hosted version. Self-hosted installs a
 |:-:|:-:|:-:|
 | ![Budget page](readme_assets/budget_page.png) | ![Transactions page](readme_assets/transactions_page.png) | ![Transactions search](readme_assets/transactions_search.png) |
 
-| Edit category | Category helpers | View category (expense) |
+| Edit category | Category helpers | Expense category |
 |:-:|:-:|:-:|
-| ![Edit category](readme_assets/edit_category.png) | ![Edit category helpers](readme_assets/edit_category_helpers.png) | ![View category expense](readme_assets/view_category_expense.png) |
+| ![Editing the grocery budget amount and notes](readme_assets/edit_category.png) | ![Category menu with Balance Category and Allocate Rest of Budget](readme_assets/edit_category_helpers.png) | ![Grocery spending summary and transactions](readme_assets/view_category_expense.png) |
 
 ### Analytics
 
-| Budget vs Spent | Expense distribution | Income distribution |
+| Budget plan | Spending activity | Trends |
 |:-:|:-:|:-:|
-| ![Budget vs Spent](readme_assets/analytics_budget_v_spent.png) | ![Expense distribution](readme_assets/analytics_expense_dist.png) | ![Income distribution](readme_assets/analytics_income_dist.png) |
+| ![Monthly breakdown of planned income and expenses](readme_assets/analytics_budget_plan.png) | ![Monthly spending totals and spending over time](readme_assets/analytics_spending_activity.png) | ![Category spending trends across three months](readme_assets/analytics_trends.png) |
 
 ### Sharing & Export
 
 | Share budget | QR code | Export CSV |
 |:-:|:-:|:-:|
-| ![Sharing input](readme_assets/sharing_input.png) | ![Sharing QR code](readme_assets/sharing_qr_code.png) | ![Export CSV](readme_assets/export_csv.png) |
+| ![Budget sharing dialog with a user search result](readme_assets/sharing_input.png) | ![Example user ID and sharing QR code](readme_assets/sharing_qr_code.png) | ![CSV export dialog with start and end month fields](readme_assets/export_csv.png) |
 
 ## Data notice
 
