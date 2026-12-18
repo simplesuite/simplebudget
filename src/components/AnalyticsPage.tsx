@@ -27,7 +27,10 @@ import { useModalStore } from '../store/modalStore';
 import { SUPABASE_URL } from '../lib/supabase';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
-import { fetchTrendReport, type MonthData } from '../lib/trendReports';
+import { fetchTrendReport, trendRanges, type MonthData, type TrendRange } from '../lib/trendReports';
+import { baselineAverage, categoryMovers, compare, cutAt, type Comparison } from '../lib/trendMetrics';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { trendsQueryClient } from '../lib/trendsQueryClient';
 import { useEntitlement } from '../lib/checkout';
 import { chartColors, currency, SeriesChart } from './subcomponents/AnalyticsCharts';
@@ -418,62 +421,115 @@ function TrendsSkeleton() {
     );
 }
 
+const rangeStorageKey = 'trendsRange';
+
+function readRange(): TrendRange {
+    try {
+        const stored = Number(localStorage.getItem(rangeStorageKey));
+        return trendRanges.find(range => range === stored) ?? 3;
+    } catch {
+        return 3;
+    }
+}
+
+function signedCurrency(value: number) {
+    return `${value > 0 ? '+' : value < 0 ? '-' : ''}${currency.format(Math.abs(value))}`;
+}
+
+function describeChange({ change, percent }: Comparison) {
+    if (change === 0) return 'Same as average';
+    const percentText = percent === null ? '' : ` (${change > 0 ? '+' : '-'}${Math.round(Math.abs(percent) * 100)}%)`;
+    return `${signedCurrency(change)}${percentText} vs. average`;
+}
+
+function StatTile({ label, value, comparison, goodWhen, detail }: {
+    label: string; value: number; comparison: Comparison | null; goodWhen: 'up' | 'down'; detail: string;
+}) {
+    const good = comparison && comparison.change !== 0 ? (comparison.change > 0) === (goodWhen === 'up') : null;
+    return (
+        <Paper component="section" variant="outlined" sx={{ p: { xs: 2, lg: 2.5 }, borderRadius: 3, minWidth: 0 }}>
+            <Typography component="h3" variant="body2" color="text.secondary">{label}</Typography>
+            <Typography sx={{ fontSize: { xs: 22, lg: 28 }, fontWeight: 700, letterSpacing: '-0.035em', fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
+                {currency.format(value)}
+            </Typography>
+            <Typography variant="body2" sx={{ color: good === null ? 'text.secondary' : good ? 'success.main' : 'warning.main', fontWeight: 600 }}>
+                {comparison ? describeChange(comparison) : 'No prior months to compare'}
+            </Typography>
+            <Typography variant="caption" color="text.secondary">{detail}</Typography>
+        </Paper>
+    );
+}
+
 function TrendsTab() {
     const { budgetID, month, year } = useTableStore(s => s.currentBudgetAndMonth);
     const accountID = useOutletContext<string | undefined>();
+    const [range, setRange] = React.useState<TrendRange>(readRange);
     const currentDate = reportMonth(month, year);
     const today = dayjs();
     const enabled = Boolean(accountID && budgetID && currentDate.isValid());
-    const { data: monthsData, isPending, isError, isPaused } = useQuery({
-        queryKey: ['trends', budgetID, accountID, SUPABASE_URL, year, month, today.format('YYYY-MM-DD')],
-        queryFn: ({ signal }) => fetchTrendReport(budgetID, currentDate, today, signal),
+    const { data: report, isPending, isError, isPaused } = useQuery({
+        queryKey: ['trends', budgetID, accountID, SUPABASE_URL, year, month, range, today.format('YYYY-MM-DD')],
+        queryFn: ({ signal }) => fetchTrendReport(budgetID, currentDate, today, signal, range),
         enabled,
         // Monthly summaries contain Maps for the charts and category breakdowns.
         structuralSharing: false,
     });
 
-    if (!monthsData && isPaused) {
+    if (!report && isPaused) {
         return <Alert severity="info">Connect to the internet to load historical trends.</Alert>;
     }
-    if (!monthsData && (!accountID || (enabled && isPending))) {
+    if (!report && (!accountID || (enabled && isPending))) {
         return <TrendsSkeleton />;
     }
-    if (!monthsData && isError) {
+    if (!report && isError) {
         return <Alert severity="error">Historical data could not be loaded.</Alert>;
     }
 
-    const [thisMonth, lastMonth, twoMonthsAgo, oneYearAgo] = monthsData ?? [];
+    const months = report?.months ?? [];
+    const [thisMonth, lastMonth, twoMonthsAgo] = months;
+    const oneYearAgo = report?.yearAgo;
+    const priors = months.slice(1);
+    const day = thisMonth?.dayCount ?? 0;
+    const partialThrough = partialCutoff(currentDate, thisMonth?.dayCount);
+
+    // Prior months are cut to the same day of the month so they compare like for like.
     const comparisons = [
         { title: 'Month over month', prior: lastMonth, date: currentDate.subtract(1, 'month') },
         { title: 'Year over year', prior: oneYearAgo, date: currentDate.subtract(12, 'month') },
-    ].filter(({ prior }) => thisMonth || prior);
+    ].filter(({ prior }) => thisMonth || prior)
+        .map(item => ({ ...item, prior: item.prior && thisMonth ? cutAt(item.prior, day) : item.prior }));
+
+    const baselineDetail = (baseline: { months: number } | null) => baseline
+        ? `${partialThrough ? `Through ${partialThrough} · ` : ''}average of ${baseline.months} prior ${baseline.months === 1 ? 'month' : 'months'}`
+        : '';
+    const incomeBaseline = baselineAverage(priors, day, m => m.totalIncome);
+    const spentBaseline = baselineAverage(priors, day, m => m.totalSpent);
+    const netBaseline = baselineAverage(priors, day, m => m.totalIncome - m.totalSpent);
+    const stats = thisMonth ? [
+        { label: 'Income', value: thisMonth.totalIncome, baseline: incomeBaseline, goodWhen: 'up' as const },
+        { label: 'Expenses', value: thisMonth.totalSpent, baseline: spentBaseline, goodWhen: 'down' as const },
+        { label: 'Income minus expenses', value: Math.round((thisMonth.totalIncome - thisMonth.totalSpent) * 100) / 100, baseline: netBaseline, goodWhen: 'up' as const },
+    ] : [];
+
+    const rangeDates = Array.from({ length: range }, (_, offset) => currentDate.subtract(offset, 'month')).reverse();
+    const rangeMonths = [...months].reverse();
+    const monthLabels = rangeDates.map(date => date.format(range === 12 ? 'MMM YY' : 'MMM'));
+    const hasCashFlow = rangeMonths.some(Boolean);
+    const cashFlowSeries = [
+        { name: 'Income', color: chartColors[2], values: rangeMonths.map(m => m ? m.totalIncome : null) },
+        { name: 'Expenses', color: chartColors[3], values: rangeMonths.map(m => m ? m.totalSpent : null) },
+        {
+            name: 'Income minus expenses', color: chartColors[0], type: 'line' as const,
+            values: rangeMonths.map(m => m ? Math.round((m.totalIncome - m.totalSpent) * 100) / 100 : null),
+        },
+    ];
+
+    const movers = categoryMovers(thisMonth, priors);
+    const rangeTotals = new Map<string, number>();
+    months.forEach(m => m?.categorySpending.forEach((amount, name) => rangeTotals.set(name, (rangeTotals.get(name) ?? 0) + amount)));
+    const topCategories = [...rangeTotals].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([name]) => name);
 
     const categoryMonths = [twoMonthsAgo, lastMonth, thisMonth];
-    const allCategoryNames = new Set<string>();
-    categoryMonths.forEach(month => month?.categorySpending.forEach((_, name) => allCategoryNames.add(name)));
-
-    // Generate insight text for categories
-    const categoryInsights: { name: string; change: number; direction: 'up' | 'down' | 'same' }[] = [];
-    allCategoryNames.forEach(name => {
-        const thisMonthAmt = thisMonth?.categorySpending.get(name) || 0;
-        const lastMonthAmt = lastMonth?.categorySpending.get(name) || 0;
-        // Skip categories that only exist in the current month (new categories)
-        if (lastMonthAmt === 0) return;
-        if (thisMonthAmt > 0) {
-            const amtChange = Math.round((thisMonthAmt - lastMonthAmt) * 100) / 100;
-            if (amtChange !== 0) {
-                categoryInsights.push({ name, change: amtChange, direction: amtChange > 0 ? 'up' : 'down' });
-            }
-        }
-    });
-    categoryInsights.sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
-
-    // Top category names for the line chart (limit to top 6 to keep it readable)
-    const topCategories = [...allCategoryNames]
-        .map(name => ({ name, total: (thisMonth?.categorySpending.get(name) || 0) + (lastMonth?.categorySpending.get(name) || 0) }))
-        .sort((a, b) => b.total - a.total)
-        .slice(0, 6);
-
     const categoryDates = [2, 1, 0].map(offset => currentDate.subtract(offset, 'month'));
     const paceColors = [chartColors[4], chartColors[1], chartColors[0]];
     const paceMonths = categoryMonths.flatMap((month, index) => month ? [{
@@ -486,9 +542,8 @@ function TrendsTab() {
         color,
         values: cumulativeSpending(month.dailySpending, month.dayCount, paceDayCount),
     }));
-    const partialThrough = partialCutoff(currentDate, thisMonth?.dayCount);
 
-    if (!comparisons.length && !topCategories.length) {
+    if (!hasCashFlow && !comparisons.length) {
         return (
             <Paper variant="outlined" sx={{ borderRadius: 3 }}>
                 <EmptyState icon={<AssessmentOutlinedIcon />} title="No historical trends yet"
@@ -500,6 +555,38 @@ function TrendsTab() {
     return (
         <Stack spacing={3}>
             {isError && <Alert severity="warning">Trends could not be refreshed. Showing the last loaded report.</Alert>}
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <Typography variant="body2" color="text.secondary">
+                    Ending {currentDate.format('MMMM YYYY')}{partialThrough ? ` · through ${partialThrough}` : ''}
+                </Typography>
+                <ToggleButtonGroup exclusive size="small" value={range} aria-label="Months to show"
+                    onChange={(_, next: TrendRange | null) => {
+                        if (!next) return;
+                        setRange(next);
+                        try { localStorage.setItem(rangeStorageKey, String(next)); } catch { }
+                    }}>
+                    {trendRanges.map(option => <ToggleButton key={option} value={option}>{option} months</ToggleButton>)}
+                </ToggleButtonGroup>
+            </Box>
+            {stats.length > 0 && (
+                <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(3, minmax(0, 1fr))' } }}>
+                    {stats.map(({ label, value, baseline, goodWhen }) => (
+                        <StatTile key={label} label={label} value={value} goodWhen={goodWhen}
+                            comparison={baseline ? compare(value, baseline.value) : null} detail={baselineDetail(baseline)} />
+                    ))}
+                </Box>
+            )}
+            {hasCashFlow && (
+                <Box>
+                    <SectionHeading>Cash flow</SectionHeading>
+                    <Panel title="Income and expenses by month" detail={partialThrough
+                        ? `${currentDate.format('MMM')} is through ${partialThrough}`
+                        : undefined}>
+                        <SeriesChart label="Income, expenses and net by month" height={260}
+                            categories={monthLabels} series={cashFlowSeries} />
+                    </Panel>
+                </Box>
+            )}
             {comparisons.length > 0 && (
                 <Box>
                     <SectionHeading>Income and expenses</SectionHeading>
@@ -515,29 +602,31 @@ function TrendsTab() {
                 <Box>
                     <SectionHeading>Spending trends</SectionHeading>
                     <Stack spacing={2}>
-                        <Panel title="Category spending" detail={partialThrough
-                            ? `Top categories across the past three months · current month through ${partialThrough}`
-                            : 'Top categories across the past three months'}>
-                            <SeriesChart label="Category spending over three months" kind="line" height={260}
-                                categories={categoryDates.map(date => date.format('MMM'))}
-                                series={topCategories.map(({ name }, index) => ({
+                        <Panel title="Category spending" detail={`Top categories over the past ${range} months${partialThrough ? ` · current month through ${partialThrough}` : ''}`}>
+                            <SeriesChart label={`Category spending over ${range} months`} kind="line" height={260}
+                                categories={monthLabels}
+                                series={topCategories.map((name, index) => ({
                                     name,
                                     color: chartColors[index % chartColors.length],
-                                    values: categoryMonths.map(month => month ? (month.categorySpending.get(name) ?? 0) : null),
+                                    values: rangeMonths.map(m => m ? (m.categorySpending.get(name) ?? 0) : null),
                                 }))} />
-                            {categoryInsights.length > 0 && (
+                            {movers.length > 0 && (
                                 <Box sx={{ mt: 1.5, pt: 1.5, borderTop: 1, borderColor: 'divider' }}>
                                     <Typography component="h4" variant="subtitle2" sx={{ fontWeight: 700, mb: 0.75 }}>
-                                        Changes from last month
+                                        Biggest changes from your average
                                     </Typography>
                                     <Box component="ul" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 0.75 }}>
-                                        {categoryInsights.slice(0, 5).map(({ name, change, direction }) => (
+                                        {movers.map(({ name, current, average, change, percent, kind }) => (
                                             <Box component="li" key={name} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                                                {direction === 'up'
+                                                {change > 0
                                                     ? <TrendingUpIcon fontSize="small" color="warning" />
                                                     : <TrendingDownIcon fontSize="small" color="success" />}
                                                 <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
-                                                    <strong>{name}</strong> · {currency.format(Math.abs(change))} {direction === 'up' ? 'more' : 'less'}
+                                                    <strong>{name}</strong> · {kind === 'new'
+                                                        ? `${currency.format(current)} with no spending in prior months`
+                                                        : kind === 'dropped'
+                                                            ? `nothing this month, averaged ${currency.format(average)}`
+                                                            : `${currency.format(Math.abs(change))} ${change > 0 ? 'more' : 'less'}${percent === null ? '' : ` (${Math.round(Math.abs(percent) * 100)}%)`}`}
                                                 </Typography>
                                             </Box>
                                         ))}

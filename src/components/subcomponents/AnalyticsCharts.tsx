@@ -76,7 +76,7 @@ function Chart({ label, height, option }: { label: string; height: number; optio
 const currencyValue = (value: unknown) =>
     typeof value === 'number' ? currency.format(value) : '—';
 
-type Series = { name: string; color: string; values: (number | null)[] };
+type Series = { name: string; color: string; values: (number | null)[]; type?: 'bar' | 'line' };
 
 export function SeriesChart({
     label, categories, series, kind = 'bar', height = 224, unit = 'currency', stepped = false,
@@ -117,13 +117,14 @@ export function SeriesChart({
             yAxis: valueAxis,
             tooltip: { trigger: 'axis', valueFormatter: unit === 'currency' ? currencyValue : undefined },
             legend: legend ? { type: 'scroll', bottom: 0, textStyle: { color: textColor } } : undefined,
-            series: series.map(({ name, color, values }): BarSeriesOption | LineSeriesOption => {
-                if (kind === 'line' || kind === 'area') {
+            series: series.map(({ name, color, values, type }): BarSeriesOption | LineSeriesOption => {
+                const seriesKind = type ?? kind;
+                if (seriesKind === 'line' || seriesKind === 'area') {
                     return {
                         name, type: 'line', data: values, step: stepped ? 'end' : undefined, connectNulls: false,
                         showSymbol: values.filter(value => value !== null).length <= (stepped ? 1 : 6), symbolSize: 7,
                         itemStyle: { color }, lineStyle: { color, width: 2.5 },
-                        areaStyle: kind === 'area' ? { color: alpha(color, 0.2) } : undefined,
+                        areaStyle: seriesKind === 'area' ? { color: alpha(color, 0.2) } : undefined,
                     };
                 }
                 return {
