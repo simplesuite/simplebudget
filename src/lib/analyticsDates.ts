@@ -12,6 +12,17 @@ export function observedDays(month: Dayjs, today: Dayjs): number {
     return month.isSame(today, 'month') ? today.date() : month.daysInMonth();
 }
 
+/**
+ * The day of `month` that a transaction counts on. A transaction filed under a month's budget
+ * belongs to that month even when its date is outside it, so earlier dates count on day 1 and
+ * later ones on the last day.
+ */
+export function dayInMonth(date: Dayjs, month: Dayjs): number {
+    if (date.isBefore(month.startOf('month'))) return 1;
+    if (date.isAfter(month.endOf('month'))) return month.daysInMonth();
+    return date.date();
+}
+
 export function cumulativeSpending(
     dailyAmounts: ReadonlyMap<number, number>,
     observedDayCount: number,

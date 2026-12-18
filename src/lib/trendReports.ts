@@ -1,5 +1,5 @@
 import dayjs, { type Dayjs } from 'dayjs';
-import { observedDays } from './analyticsDates';
+import { dayInMonth, observedDays } from './analyticsDates';
 import { supabase } from './supabase';
 
 export interface MonthData {
@@ -58,22 +58,23 @@ export async function fetchTrendReport(
     const periods = offsets.map(offset => {
         const month = selectedMonth.subtract(offset, 'month');
         const dayCount = observedDays(month, today);
-        return { offset, month, dayCount, start: month.valueOf(), end: month.add(dayCount, 'day').valueOf() };
+        return { offset, month, dayCount };
     });
     const empty = (): TrendReport => ({ months: Array.from({ length: range }, () => null), yearAgo: null });
 
-    // Merge back-to-back months into one window so a 12-month range stays a short filter.
-    const windows: { start: number; end: number }[] = [];
-    for (const { start, end } of [...periods].filter(period => period.dayCount > 0).sort((a, b) => a.start - b.start)) {
-        const last = windows.at(-1);
-        if (last && last.end === start) last.end = end;
-        else windows.push({ start, end });
-    }
-    if (!windows.length) return empty();
-    const ranges = windows.map(({ start, end }) => `and(transactionDate.gte.${start},transactionDate.lt.${end})`);
+    const observed = periods.filter(period => period.dayCount > 0);
+    if (!observed.length) return empty();
+    // Transactions belong to the month of the category they are filed under, whatever their date,
+    // so filter by section month and year. The two lists can match months outside the range
+    // (December 2025 and January 2026 also match December 2026), which the loop below skips.
+    const years = [...new Set(observed.map(({ month }) => month.year()))];
+    const monthNames = [...new Set(observed.map(({ month }) => month.format('MMMM')))];
+    // Transactions dated after today are upcoming and are not counted yet.
+    const latest = today.endOf('day');
 
     const reports = new Map<string, MonthData>();
     const daysByMonth = new Map(periods.map(({ month, dayCount }) => [month.format('MMMM YYYY'), dayCount]));
+    const monthStarts = new Map(periods.map(({ month }) => [month.format('MMMM YYYY'), month]));
     // Categories are matched across months by name, ignoring case and surrounding spaces.
     const labels = new Map<string, string>();
     let cursor: string | undefined;
@@ -86,7 +87,9 @@ export async function fetchTrendReport(
                 category:categories!inner(categoryName, section:sections!inner(sectionType, sectionMonth, sectionYear))`)
             .eq('category.section.budgetID', budgetID)
             .in('transactionType', ['income', 'expense'])
-            .or(ranges.join(','))
+            .in('category.section.sectionYear', years)
+            .in('category.section.sectionMonth', monthNames)
+            .lte('transactionDate', latest.valueOf())
             .order('recordID')
             .limit(pageSize)
             .abortSignal(signal);
@@ -101,7 +104,9 @@ export async function fetchTrendReport(
             const key = `${sectionMonth} ${sectionYear}`;
             const date = dayjs(transaction.transactionDate);
             const dayCount = daysByMonth.get(key) ?? 0;
-            if ((sectionType !== 'expense' && sectionType !== 'income') || date.format('MMMM YYYY') !== key || date.date() > dayCount) continue;
+            if ((sectionType !== 'expense' && sectionType !== 'income') || dayCount === 0 || date.isAfter(latest)) continue;
+            const day = dayInMonth(date, monthStarts.get(key)!);
+            if (day > dayCount) continue;
 
             let report = reports.get(key);
             if (!report) {
@@ -112,7 +117,6 @@ export async function fetchTrendReport(
             // Like the budget screen, a transaction of the other type nets against its category:
             // a refund (income in an expense category) lowers spending, and an expense in an income category lowers income.
             const amount = (transactionType === sectionType ? 1 : -1) * Number(transaction.amount);
-            const day = date.date();
             if (sectionType === 'expense') {
                 const raw = category.categoryName?.trim() || 'Unknown';
                 const normalized = raw.toLowerCase();
