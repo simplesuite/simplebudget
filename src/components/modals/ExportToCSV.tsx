@@ -1,4 +1,5 @@
 import React from 'react';
+import { supabase } from '../../lib/supabase';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
@@ -94,6 +95,16 @@ export default function ExportToCSV() {
             // Fetch all transactions for those categories
             const allTransactions = await supaTransactionsFromCategories(allCategories.map(c => c.recordID));
 
+            // Resolve who added each transaction. A failed lookup leaves the column blank.
+            const creatorIDs = [...new Set((allTransactions || []).map((tx: any) => tx.creatorID).filter(Boolean))];
+            const creatorNames = new Map<string, string | null>();
+            if (creatorIDs.length) {
+                const { data: users, error: usersError } = await supabase
+                    .from('users').select('recordID, fullName').in('recordID', creatorIDs);
+                if (usersError) console.error('Export creator lookup:', usersError.message);
+                users?.forEach((u: any) => creatorNames.set(u.recordID, u.fullName));
+            }
+
             // Build export rows
             const exportRows = (allTransactions || []).map((tx: any) => {
                 const category = allCategories.find(c => c.recordID === tx.categoryID);
@@ -111,12 +122,13 @@ export default function ExportToCSV() {
                     tx.transactionType,
                     tx.transactionType === 'expense' ? -Number(tx.amount) : Number(tx.amount),
                     tx.title,
+                    (tx.creatorID && creatorNames.get(tx.creatorID)) || '',
                 ];
             });
 
             setCsv(encodeCsv([
                 ['budgetYear', 'budgetMonth', 'sectionName', 'sectionType', 'categoryName',
-                    'categoryBudgeted', 'transactionDate', 'transactionType', 'transactionAmount', 'transactionTitle'],
+                    'categoryBudgeted', 'transactionDate', 'transactionType', 'transactionAmount', 'transactionTitle', 'transactionAddedBy'],
                 ...exportRows,
             ]));
             setSnackSev('success');

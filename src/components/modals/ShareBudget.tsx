@@ -1,4 +1,5 @@
 import React from 'react';
+import { invalidateBudgetMembers } from '../extras/useBudgetMembers';
 import Button from '@mui/material/Button';
 import DialogTitle from '@mui/material/DialogTitle';
 import Dialog from '@mui/material/Dialog';
@@ -220,6 +221,7 @@ export default function ShareBudget() {
             setErrorText(error.message);
             return;
         }
+        invalidateBudgetMembers();
         setSharedUsers(prev => prev.filter(s => s.recordID !== shareRecordID));
         setSnackSev('success');
         setSnackText('User removed from shared budget');
@@ -258,6 +260,7 @@ export default function ShareBudget() {
             setShareLoading(false);
             return;
         }
+        invalidateBudgetMembers();
         setSnackSev('success');
         setSnackText('Budget Shared Successfully');
         setSnackOpen(true);

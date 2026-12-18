@@ -32,6 +32,9 @@ import { trendsQueryClient } from '../lib/trendsQueryClient';
 import { useEntitlement } from '../lib/checkout';
 import { chartColors, currency, SeriesChart } from './subcomponents/AnalyticsCharts';
 import EmptyState from './subcomponents/EmptyState';
+import AddedByAvatar from './subcomponents/AddedByAvatar';
+import { useBudgetMembers } from './extras/useBudgetMembers';
+import { useGlobalStore } from '../store/globalStore';
 import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
 
 const panelGrid = {
@@ -94,12 +97,14 @@ function DistributionPanel({ title, data }: { title: string; data: { name: strin
     );
 }
 
-type Expense = { recordID: string; title: string; amount: number; transactionDate: number };
+type Expense = { recordID: string; title: string; amount: number; transactionDate: number; creatorID?: string | null };
 
 function LargestExpenses({ expenses }: { expenses: Expense[] }) {
     const setCurrentTransaction = useModalStore(s => s.setCurrentTransaction);
     const setEditTransaction = useModalStore(s => s.setEditTransaction);
     const largest = expenses[0].amount;
+    const currentUserID: string | undefined = useGlobalStore(s => s.currentUser?.recordID);
+    const { byID: memberByID, multiMember } = useBudgetMembers();
     return (
         <Panel title="Largest expenses">
             <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none' }}>
@@ -118,6 +123,11 @@ function LargestExpenses({ expenses }: { expenses: Expense[] }) {
                                     '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
                                 }}
                             >
+                                {multiMember && (
+                                    <Box sx={{ pt: 0.25 }}>
+                                        <AddedByAvatar creatorID={expense.creatorID} currentUserID={currentUserID} members={memberByID} size={22} />
+                                    </Box>
+                                )}
                                 <Box sx={{ flex: 1, minWidth: 0 }}>
                                     <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
                                         {expense.title || 'Untitled expense'}

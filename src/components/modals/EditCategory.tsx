@@ -46,6 +46,8 @@ import { CARD_ELEVATION, cardSx, rowHoverSx } from "../subcomponents/uiStyles";
 import useCategoryActions from "../extras/useCategoryActions";
 import OfflineAlert, { useIsOffline } from "../extras/OfflineAlert";
 import { useHistoricalBudget } from "../extras/useHistoricalBudget";
+import { useBudgetMembers } from "../extras/useBudgetMembers";
+import AddedByAvatar from "../subcomponents/AddedByAvatar";
 import HistoryIcon from '@mui/icons-material/History';
 
 const formatter = new Intl.NumberFormat('en-US', {
@@ -95,6 +97,8 @@ export default function EditCategory() {
     const setAddNewTransaction = useModalStore(s => s.setAddTransaction);
     const setTransactionType = useGlobalStore(s => s.setAddTransactionType);
     const setCurrentTransaction = useModalStore(s => s.setCurrentTransaction);
+    const currentUserID: string | undefined = useGlobalStore(s => s.currentUser?.recordID);
+    const { byID: memberByID, multiMember } = useBudgetMembers();
     const setOpenEditTransaction = useModalStore(s => s.setEditTransaction);
     const areYouSureOpen = useModalStore(s => s.areYouSure);
     const checkAccept = useGlobalStore(s => s.areYouSureAccept);
@@ -355,6 +359,11 @@ export default function EditCategory() {
                                                                                         {dayjs(row.transactionDate).format('MMM DD')}
                                                                                     </Avatar>
                                                                                 </Grid>
+                                                                                {multiMember && (
+                                                                                    <Grid size="auto" sx={{ display: 'flex' }}>
+                                                                                        <AddedByAvatar creatorID={row.creatorID} currentUserID={currentUserID} members={memberByID} />
+                                                                                    </Grid>
+                                                                                )}
                                                                                 <Grid size='grow'>
                                                                                     <Typography sx={{ mt: 0.5, ml: 0.5 }} style={{ overflow: "hidden", textOverflow: "ellipsis" }} variant='body1'>{row.title}</Typography>
                                                                                 </Grid>

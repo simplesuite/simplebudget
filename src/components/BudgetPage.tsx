@@ -52,6 +52,8 @@ import InputAdornment from '@mui/material/InputAdornment';
 import SaveIcon from '@mui/icons-material/Save';
 import { useIsOffline } from "./extras/OfflineAlert";
 import { useHistoricalBudget } from "./extras/useHistoricalBudget";
+import { useBudgetMembers } from "./extras/useBudgetMembers";
+import AddedByAvatar from "./subcomponents/AddedByAvatar";
 import { ensureUserRecord } from "./extras/ensureUserRecord";
 import HistoryIcon from '@mui/icons-material/History';
 import SwipeableNet from "./subcomponents/SwipeableNet";
@@ -132,6 +134,8 @@ export default function BudgetPage() {
         }
     };
     const setCurrentTransaction = useModalStore(s => s.setCurrentTransaction);
+    const currentUserID: string | undefined = useGlobalStore(s => s.currentUser?.recordID);
+    const { byID: memberByID, multiMember } = useBudgetMembers();
     const setOpenEditTransaction = useModalStore(s => s.setEditTransaction);
 
     // Desktop sidebar: selected category details
@@ -836,10 +840,11 @@ export default function BudgetPage() {
                                                                                 setCurrentTransaction(row.recordID);
                                                                                 setOpenEditTransaction(true);
                                                                             }}>
-                                                                                <Box sx={{ display: 'grid', gridTemplateColumns: '34px minmax(0, 1fr) auto', gap: 1, alignItems: 'center', width: '100%' }}>
+                                                                                <Box sx={{ display: 'grid', gridTemplateColumns: multiMember ? '34px 20px minmax(0, 1fr) auto' : '34px minmax(0, 1fr) auto', gap: 1, alignItems: 'center', width: '100%' }}>
                                                                                     <Typography variant="caption" color="text.secondary">
                                                                                         {dayjs(row.transactionDate).format('MMM D')}
                                                                                     </Typography>
+                                                                                    {multiMember && <AddedByAvatar creatorID={row.creatorID} currentUserID={currentUserID} members={memberByID} size={20} />}
                                                                                     <Typography variant="body2" noWrap title={row.title}>{row.title}</Typography>
                                                                                     <Typography variant="body2" color={row.transactionType === 'expense' ? 'error.main' : 'success.main'} sx={{ fontVariantNumeric: 'tabular-nums' }}>
                                                                                         {(row.transactionType === 'expense' ? '-' : '+') + formatter.format(row.amount)}
