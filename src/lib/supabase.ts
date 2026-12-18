@@ -1,4 +1,5 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
+import { validateBackendKey, validateBackendUrl } from "./backendConfig";
 
 declare global {
     interface Window {
@@ -27,12 +28,16 @@ function getSupabaseConfig(): { url: string; key: string } {
     if (customConfig) {
         try {
             const parsed = JSON.parse(customConfig);
-            if (parsed.url && parsed.key) {
-                return { url: parsed.url, key: parsed.key };
+            const url = validateBackendUrl(String(parsed?.url ?? ''));
+            const key = validateBackendKey(String(parsed?.key ?? ''));
+            if (url.valid && key.valid) {
+                return { url: url.url, key: key.key };
             }
         } catch {
-            // Fall through to defaults
+            // Fall through to removal below
         }
+        // Invalid or tampered stored value: drop it and use the defaults.
+        localStorage.removeItem('supabaseCustomConfig');
     }
 
     // 3. Build-time env vars, 4. Production defaults
@@ -74,8 +79,12 @@ function replaceBackend(url: string, key: string) {
 
 /** Store a custom backend and reconnect. */
 export function setCustomSupabaseConfig(url: string, key: string) {
-    localStorage.setItem('supabaseCustomConfig', JSON.stringify({ url, key }));
-    replaceBackend(url, key);
+    const checkedUrl = validateBackendUrl(url);
+    if (!checkedUrl.valid) throw new Error(checkedUrl.error);
+    const checkedKey = validateBackendKey(key);
+    if (!checkedKey.valid) throw new Error(checkedKey.error);
+    localStorage.setItem('supabaseCustomConfig', JSON.stringify({ url: checkedUrl.url, key: checkedKey.key }));
+    replaceBackend(checkedUrl.url, checkedKey.key);
 }
 
 /** Restore the configured default backend. */

@@ -54,7 +54,7 @@ export default function SignUpPage() {
         if (email.length < 3) {
             return false
         }
-        if (password.length < 5) {
+        if (password.length < 8) {
             return false
         }
         return true
