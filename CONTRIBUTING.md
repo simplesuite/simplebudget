@@ -5,20 +5,20 @@ Thanks for your interest in contributing! This document covers the basics for ge
 ## Getting Started
 
 1. Fork the repository and clone your fork
-2. Install dependencies: `npm install`
-3. Start the dev server: `npm run dev`
-4. Run tests: `npm test`
-5. Build for production: `npm run build`
+2. Install dependencies: `pnpm install`
+3. Start the dev server: `pnpm dev`
+4. Run tests: `pnpm test`
+5. Build for production: `pnpm build`
 
-You'll need Node.js 18+ and npm installed.
+You'll need Node.js 22+ and pnpm installed (`corepack enable`).
 
 ## Development Workflow
 
 1. Create a branch from `main` for your work
 2. Make your changes, keeping commits focused and well-described
-3. Run `npm test` to make sure existing tests pass
+3. Run `pnpm test` to make sure existing tests pass
 4. If you're adding new logic in `src/lib/`, add tests alongside it in `src/lib/__tests__/`
-5. Run `npm run build` to verify production builds succeed
+5. Run `pnpm build` to verify production builds succeed
 6. Open a pull request against `main`
 
 ## Project Conventions

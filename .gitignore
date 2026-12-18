@@ -21,3 +21,7 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# pnpm is the package manager; do not commit other lockfiles
+/package-lock.json
+/yarn.lock
