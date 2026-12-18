@@ -46,7 +46,7 @@ export function PlanTile({ label, actual, planned, verb, caption, goodWhen }: {
                 {planned > 0 ? `${verb} · ${percent(actual / planned)} of ${currency.format(planned)} planned` : 'Nothing planned'}
             </Typography>
             {used !== null && (
-                <LinearProgress variant="determinate" value={Math.min(100, used * 100)} color={warn ? 'warning' : 'primary'}
+                <LinearProgress variant="determinate" value={Math.max(0, Math.min(100, used * 100))} color={warn ? 'warning' : 'primary'}
                     aria-label={`${label}: ${percent(used)} of plan`} sx={{ mt: 1, height: 6, borderRadius: 3 }} />
             )}
             {caption && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 0.75 }}>{caption}</Typography>}

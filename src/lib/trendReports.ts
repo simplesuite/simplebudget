@@ -101,7 +101,7 @@ export async function fetchTrendReport(
             const key = `${sectionMonth} ${sectionYear}`;
             const date = dayjs(transaction.transactionDate);
             const dayCount = daysByMonth.get(key) ?? 0;
-            if (sectionType !== transactionType || date.format('MMMM YYYY') !== key || date.date() > dayCount) continue;
+            if ((sectionType !== 'expense' && sectionType !== 'income') || date.format('MMMM YYYY') !== key || date.date() > dayCount) continue;
 
             let report = reports.get(key);
             if (!report) {
@@ -109,9 +109,11 @@ export async function fetchTrendReport(
                 reports.set(key, report);
             }
 
-            const amount = Number(transaction.amount);
+            // Like the budget screen, a transaction of the other type nets against its category:
+            // a refund (income in an expense category) lowers spending, and an expense in an income category lowers income.
+            const amount = (transactionType === sectionType ? 1 : -1) * Number(transaction.amount);
             const day = date.date();
-            if (transactionType === 'expense') {
+            if (sectionType === 'expense') {
                 const raw = category.categoryName?.trim() || 'Unknown';
                 const normalized = raw.toLowerCase();
                 const name = labels.get(normalized) ?? (labels.set(normalized, raw), raw);

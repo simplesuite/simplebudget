@@ -82,6 +82,27 @@ describe('fetchTrendReport', () => {
         expect([...months[1]!.categorySpending.keys()]).toEqual([...months[0]!.categorySpending.keys()]);
     });
 
+    it('nets a refund against spending and an expense against income in the category it was filed under', async () => {
+        const spend = transaction(1, '2026-04-04', 100);
+        const refund = transaction(2, '2026-04-06', 30);
+        refund.transactionType = 'income';
+        const pay = transaction(3, '2026-04-02', 2000);
+        pay.transactionType = 'income';
+        pay.category.section.sectionType = 'income';
+        pay.category.categoryName = 'Paycheck';
+        const clawback = transaction(4, '2026-04-03', 50);
+        clawback.category.section.sectionType = 'income';
+        clawback.category.categoryName = 'Paycheck';
+        from.mockReturnValueOnce(page([spend, refund, pay, clawback]));
+
+        const { months: [current] } = await fetchTrendReport('budget-a', month, today, new AbortController().signal);
+
+        expect(current?.totalSpent).toBe(70);
+        expect(current?.categorySpending).toEqual(new Map([['Groceries', 70]]));
+        expect(current?.dailySpending).toEqual(new Map([[4, 100], [6, -30]]));
+        expect(current?.totalIncome).toBe(1950);
+    });
+
     it('emits no requests after cancellation', async () => {
         const controller = new AbortController();
         controller.abort();
