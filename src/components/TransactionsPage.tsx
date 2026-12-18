@@ -26,6 +26,11 @@ import EmptyState from "./subcomponents/EmptyState";
 import SearchOffIcon from '@mui/icons-material/SearchOff';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import { CARD_ELEVATION, cardSx, rowHoverSx } from "./subcomponents/uiStyles";
+import { useGlobalStore } from "../store/globalStore";
+import { useBudgetMembers } from "./extras/useBudgetMembers";
+import { addedByLabel, creatorKey, UNKNOWN_CREATOR } from "../lib/budgetMembers";
+import AddedByAvatar from "./subcomponents/AddedByAvatar";
+import UserAvatar from "./subcomponents/UserAvatar";
 
 const formatter = new Intl.NumberFormat('en-US', {
     style: 'currency',
@@ -38,8 +43,15 @@ export default function TransactionsPage() {
     const categoryArray = useTableStore(s => s.categories);
     const sectionsArray = useTableStore(s => s.sections);
     const desktop = useDesktopLayout();
+    const currentUserID: string | undefined = useGlobalStore(s => s.currentUser?.recordID);
+    const { members, byID, multiMember } = useBudgetMembers();
+    const [selectedCreators, setSelectedCreators] = React.useState<string[]>([]);
     const query = searchText.trim().toLowerCase();
-    const filteredTransactions = query ? transactionsArray.filter(transaction => {
+    const hasUnknownCreator = multiMember && transactionsArray.some(t => !t.creatorID);
+    const byCreator = multiMember && selectedCreators.length
+        ? transactionsArray.filter(t => selectedCreators.includes(creatorKey(t.creatorID)))
+        : transactionsArray;
+    const filteredTransactions = query ? byCreator.filter(transaction => {
         const category = categoryArray.find(item => item.recordID === transaction.categoryID);
         const section = sectionsArray.find(item => item.recordID === category?.sectionID);
         return [transaction.title, transaction.amount, category?.categoryName, section?.sectionName]
@@ -47,7 +59,7 @@ export default function TransactionsPage() {
             .join(' ')
             .toLowerCase()
             .includes(query);
-    }) : transactionsArray;
+    }) : byCreator;
     const setCurrentTransaction = useModalStore(s => s.setCurrentTransaction)
     const setOpenEditTransaction = useModalStore(s => s.setEditTransaction)
     const openTransaction = (trsID: string) => {
@@ -100,7 +112,7 @@ export default function TransactionsPage() {
     });
     const earlierTransactions = categorizedTransactions.filter(t => dayjs(t.transactionDate).isBefore(lastWeekStart));
 
-    const columns = 'minmax(0, 2fr) minmax(0, 1.3fr) 96px minmax(100px, 0.7fr) 20px';
+    const columns = `minmax(0, 2fr) ${multiMember ? '32px ' : ''}minmax(0, 1.3fr) 96px minmax(100px, 0.7fr) 20px`;
     const renderRow = (row: typeof transactionsArray[number], index: number, rows: typeof transactionsArray) => {
         const category = categoryArray.find(item => item.recordID === row.categoryID);
         const section = sectionsArray.find(item => item.recordID === category?.sectionID);
@@ -119,6 +131,9 @@ export default function TransactionsPage() {
                 ) : undefined }}
             />
         );
+        const addedBy = multiMember
+            ? <AddedByAvatar creatorID={row.creatorID} currentUserID={currentUserID} members={byID} size={desktop ? 24 : 20} />
+            : null;
         const amount = (
             <Typography variant={desktop ? 'body2' : 'body1'} color={expense ? (desktop ? 'text.primary' : 'error.main') : 'success.main'}
                 sx={{ textAlign: 'right', fontWeight: desktop ? 700 : undefined, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
@@ -139,6 +154,7 @@ export default function TransactionsPage() {
                     {desktop ? (
                         <>
                             {name}
+                            {addedBy && <Box sx={{ display: 'flex', justifyContent: 'center' }}>{addedBy}</Box>}
                             <Box sx={{ minWidth: 0 }}>{categoryChip}</Box>
                             <Typography variant="body2" color="text.secondary">{date}</Typography>
                             {amount}
@@ -147,7 +163,12 @@ export default function TransactionsPage() {
                     ) : (
                         <>
                             <Avatar sx={{ fontSize: 13, textAlign: 'center', bgcolor: 'text.secondary' }}>{date}</Avatar>
-                            <Box sx={{ minWidth: 0 }}>{name}{categoryChip}</Box>
+                            <Box sx={{ minWidth: 0 }}>
+                                {name}
+                                {addedBy ? (
+                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>{addedBy}{categoryChip}</Box>
+                                ) : categoryChip}
+                            </Box>
                             {amount}
                         </>
                     )}
@@ -191,6 +212,23 @@ export default function TransactionsPage() {
                     },
                 }}
             />
+            {multiMember && (
+                <Stack direction="row" role="group" aria-label="Filter by who added" sx={{ flexWrap: 'wrap', gap: 0.75 }}>
+                    {[...members.map(m => m.recordID), ...(hasUnknownCreator ? [UNKNOWN_CREATOR] : [])].map(id => {
+                        const selected = selectedCreators.includes(id);
+                        const member = byID.get(id);
+                        const name = id === UNKNOWN_CREATOR ? 'Unknown'
+                            : id === currentUserID ? 'You' : member?.fullName?.trim() || 'Unknown user';
+                        return (
+                            <Chip key={id} size="small" label={name} clickable aria-pressed={selected}
+                                title={id === UNKNOWN_CREATOR ? addedByLabel(null, currentUserID, byID) : addedByLabel(id, currentUserID, byID)}
+                                color={selected ? 'primary' : 'default'} variant={selected ? 'filled' : 'outlined'}
+                                avatar={<UserAvatar user={{ recordID: id === UNKNOWN_CREATOR ? '' : id, fullName: member?.fullName ?? null }} />}
+                                onClick={() => setSelectedCreators(prev => selected ? prev.filter(x => x !== id) : [...prev, id])} />
+                        );
+                    })}
+                </Stack>
+            )}
 
             {transactionsArray.length === 0 ? (
                 <EmptyState icon={<ReceiptLongIcon />} title="No transactions yet"
@@ -232,9 +270,9 @@ export default function TransactionsPage() {
                                         display: 'grid', gridTemplateColumns: columns, gap: 1.5, px: 2.5, py: 1,
                                         bgcolor: 'action.hover', borderBottom: 1, borderColor: 'divider',
                                     }}>
-                                        {['Transaction', 'Category', 'Date', 'Amount'].map(label => (
+                                        {['Transaction', ...(multiMember ? ['By'] : []), 'Category', 'Date', 'Amount'].map(label => (
                                             <Typography key={label} variant="caption" color="text.secondary"
-                                                sx={{ fontWeight: 600, textAlign: label === 'Amount' ? 'right' : 'left' }}>
+                                                sx={{ fontWeight: 600, textAlign: label === 'Amount' ? 'right' : label === 'By' ? 'center' : 'left' }}>
                                                 {label}
                                             </Typography>
                                         ))}

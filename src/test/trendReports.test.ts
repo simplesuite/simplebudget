@@ -39,7 +39,7 @@ describe('fetchTrendReport', () => {
     const today = dayjs('2026-04-12');
     const month = reportMonth('April', 2026);
 
-    it('fetches the four periods together and continues after a full page', async () => {
+    it('fetches the range and year-ago periods together and continues after a full page', async () => {
         const controller = new AbortController();
         const firstPage = page(Array.from({ length: 500 }, (_, index) => transaction(index + 1, '2026-04-04')));
         const mismatched = transaction(504, '2026-03-09');
@@ -52,11 +52,11 @@ describe('fetchTrendReport', () => {
         ]);
         from.mockReturnValueOnce(firstPage).mockReturnValueOnce(secondPage);
 
-        const [current, previous, missing, yearAgo] = await fetchTrendReport('budget-a', month, today, controller.signal);
+        const { months: [current, previous, missing], yearAgo } = await fetchTrendReport('budget-a', month, today, controller.signal);
 
         expect(from.mock.calls).toEqual([['transactions'], ['transactions']]);
         expect(firstPage.eq).toHaveBeenCalledWith('category.section.budgetID', 'budget-a');
-        expect(firstPage.or.mock.calls[0][0].match(/and\(/g)).toHaveLength(4);
+        expect(firstPage.or.mock.calls[0][0].match(/and\(/g)).toHaveLength(2);
         expect(firstPage.abortSignal).toHaveBeenCalledWith(controller.signal);
         expect(firstPage.gt).not.toHaveBeenCalled();
         expect(secondPage.gt).toHaveBeenCalledWith('recordID', '0500');
@@ -65,6 +65,21 @@ describe('fetchTrendReport', () => {
         expect(previous?.totalSpent).toBe(23);
         expect(missing).toBeNull();
         expect(yearAgo?.totalSpent).toBe(0);
+    });
+
+    it('matches categories by name regardless of case and keeps a 12-month range in one window', async () => {
+        const upper = transaction(1, '2026-04-04', 10);
+        const lower = transaction(2, '2026-03-04', 5);
+        lower.category.categoryName = ' groceries ';
+        const only = page([upper, lower]);
+        from.mockReturnValueOnce(only);
+
+        const { months } = await fetchTrendReport('budget-a', month, today, new AbortController().signal, 12);
+
+        expect(months).toHaveLength(12);
+        expect(only.or.mock.calls[0][0].match(/and\(/g)).toHaveLength(1);
+        expect([...months[0]!.categorySpending]).toEqual([[months[0]!.categorySpending.keys().next().value, 10]]);
+        expect([...months[1]!.categorySpending.keys()]).toEqual([...months[0]!.categorySpending.keys()]);
     });
 
     it('emits no requests after cancellation', async () => {

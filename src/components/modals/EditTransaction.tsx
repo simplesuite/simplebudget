@@ -31,6 +31,8 @@ import MenuItem from "@mui/material/MenuItem";
 import DeleteIcon from "@mui/icons-material/Delete";
 import Menu from "@mui/material/Menu";
 import OfflineAlert, { useIsOffline } from "../extras/OfflineAlert";
+import { useBudgetMembers } from "../extras/useBudgetMembers";
+import { addedByLabel } from "../../lib/budgetMembers";
 
 export default function EditTransaction() {
     const setLoadingOpen = useGlobalStore(s => s.setMainLoading)
@@ -60,6 +62,8 @@ export default function EditTransaction() {
     const theme = useTheme();
     const bigger = useMediaQuery(theme.breakpoints.up('sm'));
     const categoryGroups = useCategoryGroups();
+    const currentUserID: string | undefined = useGlobalStore(s => s.currentUser?.recordID);
+    const { byID: memberByID, multiMember } = useBudgetMembers();
     const [anchorEl, setAnchorEl] = React.useState<null | HTMLElement>(null);
     const moreOpen = Boolean(anchorEl);
     const handleClick = (event: React.MouseEvent<HTMLElement>) => {
@@ -236,6 +240,11 @@ export default function EditTransaction() {
                             onCategoryChange={setTransactionCategory}
                             categoryGroups={categoryGroups}
                         />
+                        {multiMember && currentTransactionDetails && (
+                            <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+                                {addedByLabel(currentTransactionDetails.creatorID, currentUserID, memberByID)}
+                            </Typography>
+                        )}
                     </DialogContent>
                     {errorText && <Box sx={{ mx: 2, mt: 1 }}><Typography color='error' variant='body2'>{errorText}</Typography></Box>}
                     <DialogActions sx={{ position: 'sticky', bottom: 0, bgcolor: 'background.paper', borderTop: '1px solid', borderColor: 'divider', px: 2, py: 1.5 }}>
