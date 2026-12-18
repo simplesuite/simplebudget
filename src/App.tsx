@@ -260,7 +260,7 @@ export default function App() {
           )}
           <Box sx={desktop ? {
             display: 'grid', gridTemplateColumns: { xs: '176px minmax(0, 1fr)', lg: '208px minmax(0, 1fr)' },
-            minHeight: `calc(100dvh - ${desktopToolbarOffset})`, maxWidth: 1920, mx: 'auto',
+            minHeight: `calc(100dvh - ${desktopToolbarOffset})`,
           } : undefined}>
             {desktop && <DesktopNavigation uncategorized={uncategorized} />}
             <Box
