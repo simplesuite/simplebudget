@@ -76,16 +76,23 @@ function Chart({ label, height, option }: { label: string; height: number; optio
 const currencyValue = (value: unknown) =>
     typeof value === 'number' ? currency.format(value) : '—';
 
-type Series = { name: string; color: string; values: (number | null)[]; type?: 'bar' | 'line' };
+type Series = {
+    name: string; color: string; values: (number | null)[]; type?: 'bar' | 'line';
+    /** Overrides the chart's `stepped` for this line. */
+    stepped?: boolean;
+    dashed?: boolean;
+};
 
 export function SeriesChart({
-    label, categories, series, kind = 'bar', height = 224, unit = 'currency', stepped = false,
+    label, categories, series, kind = 'bar', height = 224, unit = 'currency', stepped = false, stack = false,
 }: {
     label: string;
     categories: (string | number)[];
     series: Series[];
     kind?: 'bar' | 'line' | 'area';
     stepped?: boolean;
+    /** Stack bar series on top of each other. */
+    stack?: boolean;
     height?: number;
     unit?: 'currency' | 'count';
 }) {
@@ -117,18 +124,18 @@ export function SeriesChart({
             yAxis: valueAxis,
             tooltip: { trigger: 'axis', valueFormatter: unit === 'currency' ? currencyValue : undefined },
             legend: legend ? { type: 'scroll', bottom: 0, textStyle: { color: textColor } } : undefined,
-            series: series.map(({ name, color, values, type }): BarSeriesOption | LineSeriesOption => {
+            series: series.map(({ name, color, values, type, stepped: seriesStepped, dashed }): BarSeriesOption | LineSeriesOption => {
                 const seriesKind = type ?? kind;
                 if (seriesKind === 'line' || seriesKind === 'area') {
                     return {
-                        name, type: 'line', data: values, step: stepped ? 'end' : undefined, connectNulls: false,
-                        showSymbol: values.filter(value => value !== null).length <= (stepped ? 1 : 6), symbolSize: 7,
-                        itemStyle: { color }, lineStyle: { color, width: 2.5 },
+                        name, type: 'line', data: values, step: (seriesStepped ?? stepped) ? 'end' : undefined, connectNulls: false,
+                        showSymbol: !dashed && values.filter(value => value !== null).length <= ((seriesStepped ?? stepped) ? 1 : 6), symbolSize: 7,
+                        itemStyle: { color }, lineStyle: { color, width: 2.5, type: dashed ? 'dashed' : 'solid' },
                         areaStyle: seriesKind === 'area' ? { color: alpha(color, 0.2) } : undefined,
                     };
                 }
                 return {
-                    name, type: 'bar', data: values, barMaxWidth: 34,
+                    name, type: 'bar', data: values, barMaxWidth: 34, stack: stack ? 'total' : undefined,
                     itemStyle: { color, borderRadius: [4, 4, 0, 0] },
                 };
             }),

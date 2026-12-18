@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import dayjs from 'dayjs';
-import { buildPlanVsActual, fetchBudgetSummary, type SummaryRow } from '../lib/planVsActual';
+import { buildPlanVsActual, fetchBudgetSummary, spendingByPerson, type SummaryRow } from '../lib/planVsActual';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock('../lib/supabase', () => ({ supabase: { rpc } }));
@@ -88,5 +88,23 @@ describe('fetchBudgetSummary', () => {
         rpc.mockReturnValueOnce(builder({ error: { code: '42501', message: 'No access' }, data: null }));
         await expect(fetchBudgetSummary('b1', dayjs('2026-12-01'), 3, dayjs('2026-12-18'), new AbortController().signal))
             .rejects.toMatchObject({ code: '42501' });
+    });
+});
+
+describe('spendingByPerson', () => {
+    it('totals expense actuals per creator and month, largest first, and ignores plan and income rows', () => {
+        const people = spendingByPerson([
+            plan(nov, 'Groceries', 500),
+            spent(nov, 'Groceries', 100, 'a'), spent(dec, 'Dining', 30, 'a'),
+            spent(dec, 'Groceries', 250, 'b'), spent(dec, 'Groceries', -20, 'b'),
+            spent(dec, 'Gadgets', 15, null),
+            { ...spent(dec, 'Paycheck', 3000, 'a', 'Paychecks'), sectionType: 'income' as const },
+            spent('2026-10-01', 'Groceries', 999, 'a'),
+        ], months);
+        expect(people).toEqual([
+            { creatorID: 'b', months: [0, 230], total: 230 },
+            { creatorID: 'a', months: [100, 30], total: 130 },
+            { creatorID: null, months: [0, 15], total: 15 },
+        ]);
     });
 });

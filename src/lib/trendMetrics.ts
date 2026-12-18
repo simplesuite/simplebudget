@@ -75,3 +75,47 @@ export function categoryMovers(
     });
     return movers.sort((a, b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, limit);
 }
+
+export interface Projection {
+    /** Cumulative spending per day of the month: empty before today, today's total at today, projected after. */
+    values: (number | null)[];
+    /** Projected total for the whole month. */
+    total: number;
+    /** `pattern` follows how earlier months filled up; `rate` extends today's daily average. */
+    basis: 'pattern' | 'rate';
+    /** Earlier months the pattern came from, 0 for `rate`. */
+    months: number;
+}
+
+/** Share of a month's spending made by the end of `day`, or null when the month has no spending to share. */
+function shareByDay(month: MonthData, day: number): number | null {
+    if (month.totalSpent <= 0) return null;
+    return Math.min(1, sum(month.dailySpending, day) / month.totalSpent);
+}
+
+/**
+ * Projects the rest of a partly elapsed month. With at least two earlier months it spreads the
+ * remaining spending along the average shape of those months, so rent paid on day 1 or a bill at
+ * month end does not skew it. Otherwise it keeps today's daily average going.
+ */
+export function projectMonth(
+    current: MonthData, priors: readonly (MonthData | null)[], daysInMonth: number,
+): Projection | null {
+    const today = current.dayCount;
+    const spent = round(sum(current.dailySpending, today));
+    if (today < 1 || today >= daysInMonth || spent <= 0) return null;
+
+    const earlier = priors.filter((month): month is MonthData => month !== null && month.totalSpent > 0);
+    const share = (day: number) => earlier.reduce((total, month) => total + (shareByDay(month, day) ?? 0), 0) / earlier.length;
+    const shareToday = earlier.length >= 2 ? share(today) : 0;
+    const pattern = earlier.length >= 2 && shareToday >= 0.1 && shareToday < 1;
+
+    const total = Math.max(spent, pattern ? spent / shareToday : (spent / today) * daysInMonth);
+    const values = Array.from({ length: daysInMonth }, (_, index): number | null => {
+        const day = index + 1;
+        if (day < today) return null;
+        const progress = pattern ? (share(day) - shareToday) / (1 - shareToday) : (day - today) / (daysInMonth - today);
+        return round(spent + (total - spent) * progress);
+    });
+    return { values, total: round(total), basis: pattern ? 'pattern' : 'rate', months: pattern ? earlier.length : 0 };
+}

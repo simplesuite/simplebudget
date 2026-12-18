@@ -140,3 +140,27 @@ export function buildPlanVsActual(
 
     return { categories, uncategorized: uncategorized.map(roundPair), totals: totals.map(roundPair), within };
 }
+
+export interface PersonSpending {
+    /** Null for transactions with no recorded creator. */
+    creatorID: string | null;
+    /** One entry per month, oldest first. */
+    months: number[];
+    total: number;
+}
+
+/** Spending per creator and month, with refunds netted, largest total first. */
+export function spendingByPerson(rows: readonly SummaryRow[], monthKeys: readonly string[]): PersonSpending[] {
+    const monthIndex = new Map(monthKeys.map((key, index) => [key, index]));
+    const people = new Map<string | null, number[]>();
+    for (const row of rows) {
+        const index = monthIndex.get(row.month);
+        if (index === undefined || row.rowKind !== 'actual' || row.sectionType !== 'expense') continue;
+        let months = people.get(row.creatorID);
+        if (!months) people.set(row.creatorID, months = monthKeys.map(() => 0));
+        months[index] += row.actual;
+    }
+    return [...people].map(([creatorID, months]) => ({
+        creatorID, months: months.map(round), total: round(months.reduce((sum, amount) => sum + amount, 0)),
+    })).sort((a, b) => b.total - a.total);
+}

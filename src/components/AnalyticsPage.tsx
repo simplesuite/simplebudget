@@ -28,8 +28,9 @@ import { SUPABASE_URL } from '../lib/supabase';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 import { fetchTrendReport, trendRanges, type MonthData, type TrendRange } from '../lib/trendReports';
-import { baselineAverage, categoryMovers, compare, cutAt, type Comparison } from '../lib/trendMetrics';
-import { buildPlanVsActual, fetchBudgetSummary } from '../lib/planVsActual';
+import { baselineAverage, categoryMovers, compare, cutAt, projectMonth, type Comparison } from '../lib/trendMetrics';
+import { buildPlanVsActual, fetchBudgetSummary, spendingByPerson } from '../lib/planVsActual';
+import UserAvatar from './subcomponents/UserAvatar';
 import PlanVsActualTable, { PlanTile } from './subcomponents/PlanVsActualTable';
 import Button from '@mui/material/Button';
 import ToggleButton from '@mui/material/ToggleButton';
@@ -489,6 +490,8 @@ function TrendsTab() {
         enabled,
     });
     const [showAllCategories, setShowAllCategories] = React.useState(false);
+    const currentUserID: string | undefined = useGlobalStore(s => s.currentUser?.recordID);
+    const { members, byID: memberByID, multiMember } = useBudgetMembers();
 
     if (!report && isPaused) {
         return <Alert severity="info">Connect to the internet to load historical trends.</Alert>;
@@ -549,6 +552,16 @@ function TrendsTab() {
     const elapsedCaption = partialThrough ? `Through ${partialThrough} · ${Math.round(elapsed * 100)}% of the month elapsed` : undefined;
     const visibleCategories = showAllCategories ? Infinity : 12;
 
+    // Who added the spending, for budgets with more than one member.
+    const people = multiMember && summary.data ? spendingByPerson(summary.data, monthKeys) : [];
+    const personName = (creatorID: string | null) => creatorID === null ? 'Unknown'
+        : creatorID === currentUserID ? 'You'
+            : memberByID.get(creatorID)?.fullName?.trim() || 'Former member';
+    const memberOrder = members.map(member => member.recordID);
+    const personChartColor = (creatorID: string | null, index: number) =>
+        creatorID === null ? '#8a8f98' : chartColors[(memberOrder.indexOf(creatorID) >= 0 ? memberOrder.indexOf(creatorID) : index) % chartColors.length];
+    const peopleTotal = people.reduce((sum, person) => sum + person.total, 0);
+
     const movers = categoryMovers(thisMonth, priors);
     const rangeTotals = new Map<string, number>();
     months.forEach(m => m?.categorySpending.forEach((amount, name) => rangeTotals.set(name, (rangeTotals.get(name) ?? 0) + amount)));
@@ -567,6 +580,13 @@ function TrendsTab() {
         color,
         values: cumulativeSpending(month.dailySpending, month.dayCount, paceDayCount),
     }));
+
+    const projection = partialThrough && thisMonth ? projectMonth(thisMonth, priors, currentDate.daysInMonth()) : null;
+    const projectedSeries = projection ? [{
+        name: `${currentDate.format('MMM YYYY')} (projected)`, color: paceColors[2], values: [
+            ...projection.values, ...Array<number | null>(Math.max(0, paceDayCount - projection.values.length)).fill(null),
+        ], stepped: false, dashed: true,
+    }] : [];
 
     if (!hasCashFlow && !comparisons.length) {
         return (
@@ -647,6 +667,52 @@ function TrendsTab() {
                     </Stack>
                 </Box>
             )}
+            {people.length > 0 && (
+                <Box>
+                    <SectionHeading>Spending by person</SectionHeading>
+                    <Stack spacing={2}>
+                        <Panel title="Spending by person each month"
+                            detail="Who added the spending. Refunds reduce the person who added them.">
+                            <SeriesChart label="Spending by person by month" height={240} stack categories={monthLabels}
+                                series={people.map((person, index) => ({
+                                    name: personName(person.creatorID), color: personChartColor(person.creatorID, index), values: person.months,
+                                }))} />
+                            <Box sx={{ overflowX: 'auto', mt: 1.5 }}>
+                                <Table size="small" aria-label="Spending by person" sx={{
+                                    minWidth: 280, fontVariantNumeric: 'tabular-nums',
+                                    '& .MuiTableCell-root': { px: 0.75, py: 1, borderColor: 'divider' },
+                                    '& tbody tr:last-child > *': { borderBottom: 0 },
+                                }}>
+                                    <TableHead>
+                                        <TableRow>
+                                            <TableCell scope="col">Person</TableCell>
+                                            <TableCell scope="col" align="right">{currentDate.format('MMM YYYY')}</TableCell>
+                                            <TableCell scope="col" align="right">Last {range} months</TableCell>
+                                            <TableCell scope="col" align="right">Share</TableCell>
+                                        </TableRow>
+                                    </TableHead>
+                                    <TableBody>
+                                        {people.map(person => (
+                                            <TableRow key={person.creatorID ?? 'unknown'}>
+                                                <TableCell component="th" scope="row">
+                                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                        <UserAvatar user={{ recordID: person.creatorID ?? '', fullName: memberByID.get(person.creatorID ?? '')?.fullName ?? null }}
+                                                            sx={{ width: 24, height: 24, fontSize: 11, ...(person.creatorID === null ? { bgcolor: 'action.disabledBackground', color: 'text.secondary' } : {}) }} />
+                                                        <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{personName(person.creatorID)}</Typography>
+                                                    </Box>
+                                                </TableCell>
+                                                <TableCell align="right">{currency.format(person.months.at(-1) ?? 0)}</TableCell>
+                                                <TableCell align="right">{currency.format(person.total)}</TableCell>
+                                                <TableCell align="right">{peopleTotal > 0 ? `${Math.round(person.total / peopleTotal * 100)}%` : '—'}</TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </Box>
+                        </Panel>
+                    </Stack>
+                </Box>
+            )}
             {comparisons.length > 0 && (
                 <Box>
                     <SectionHeading>Income and expenses</SectionHeading>
@@ -699,7 +765,16 @@ function TrendsTab() {
                                 ? `Cumulative expenses by day · current month through ${partialThrough}`
                                 : 'Cumulative expenses by day of the month'}>
                                 <SeriesChart label="Cumulative spending pace by month" kind="line" stepped height={260}
-                                    categories={paceDays} series={paceSeries} />
+                                    categories={paceDays} series={[...paceSeries, ...projectedSeries]} />
+                                {projection && (
+                                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                                        On pace for about <strong>{currency.format(projection.total)}</strong> by {currentDate.endOf('month').format('MMM D')}
+                                        {expenseNow && expenseNow.planned > 0 ? ` against ${currency.format(expenseNow.planned)} planned` : ''}
+                                        {' · '}{projection.basis === 'pattern'
+                                            ? `based on how your last ${projection.months} months filled up`
+                                            : 'at your current daily average'}
+                                    </Typography>
+                                )}
                             </Panel>
                         )}
                     </Stack>
