@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { baselineAverage, categoryMovers, compare, cutAt } from '../lib/trendMetrics';
+import { baselineAverage, categoryMovers, compare, cutAt, projectMonth } from '../lib/trendMetrics';
 import type { MonthData } from '../lib/trendReports';
 
 type Tx = { day: number; category: string; amount: number; income?: boolean };
@@ -82,5 +82,41 @@ describe('categoryMovers', () => {
     it('returns nothing without a current month or prior data', () => {
         expect(categoryMovers(null, [november])).toEqual([]);
         expect(categoryMovers(november, [null])).toEqual([]);
+    });
+});
+
+describe('projectMonth', () => {
+    // Two earlier 10-day months that each spend 60% on day 2 (rent) and the rest evenly after that.
+    const steady = (rent: number, rest: number) => month(10, [
+        { day: 2, category: 'Rent', amount: rent },
+        ...Array.from({ length: 8 }, (_, index) => ({ day: index + 3, category: 'Other', amount: rest / 8 })),
+    ]);
+    const earlier = [steady(600, 400), steady(600, 400)];
+
+    it('follows the shape of earlier months so a paid rent does not inflate the projection', () => {
+        const current = month(4, [{ day: 2, category: 'Rent', amount: 600 }, { day: 3, category: 'Other', amount: 50 }, { day: 4, category: 'Other', amount: 50 }]);
+        const projection = projectMonth(current, earlier, 10)!;
+        expect(projection.basis).toBe('pattern');
+        expect(projection.months).toBe(2);
+        // 700 spent by day 4 is 70% of a usual month, so the month lands at 1000.
+        expect(projection.total).toBe(1000);
+        expect(projection.values.slice(0, 3)).toEqual([null, null, null]);
+        expect(projection.values[3]).toBe(700);
+        expect(projection.values[9]).toBe(1000);
+    });
+
+    it('extends the daily average when there is too little history', () => {
+        const current = month(4, [{ day: 1, category: 'Other', amount: 40 }, { day: 4, category: 'Other', amount: 40 }]);
+        const projection = projectMonth(current, [steady(600, 400)], 10)!;
+        expect(projection).toMatchObject({ basis: 'rate', months: 0, total: 200 });
+        expect(projection.values[3]).toBe(80);
+        expect(projection.values[9]).toBe(200);
+    });
+
+    it('never projects below what is already spent and has nothing to say for a finished or empty month', () => {
+        const current = month(4, [{ day: 1, category: 'Rent', amount: 900 }]);
+        expect(projectMonth(current, earlier, 10)!.total).toBeGreaterThanOrEqual(900);
+        expect(projectMonth(month(10, [{ day: 1, category: 'Other', amount: 5 }]), earlier, 10)).toBeNull();
+        expect(projectMonth(month(4, []), earlier, 10)).toBeNull();
     });
 });

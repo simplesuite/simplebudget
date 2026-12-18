@@ -1,3 +1,4 @@
+import { invalidateTrends } from '../../lib/trendsQueryClient';
 import React from 'react';
 import TextField from "@mui/material/TextField";
 import Dialog from '@mui/material/Dialog';
@@ -75,6 +76,7 @@ export default function AddCategory() {
                     return
                 }
                 setCategoryArray(prevState => [...prevState, newCategory]);
+                invalidateTrends(useTableStore.getState().currentBudgetAndMonth.budgetID);
                 setAddNewCategory(false)
                 setLoadingOpen(false)
                 setSnackSev('success')

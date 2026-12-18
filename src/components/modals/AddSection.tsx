@@ -1,3 +1,4 @@
+import { invalidateTrends } from '../../lib/trendsQueryClient';
 import React from 'react';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
@@ -72,6 +73,7 @@ export default function AddSection() {
                     return
                 }
                 setSectionArray(prevState => [...prevState, newSection]);
+                invalidateTrends(currentBudget.budgetID);
                 setAddNewSection(false)
                 setLoadingOpen(false)
                 setSnackSev('success')
