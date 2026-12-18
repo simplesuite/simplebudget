@@ -131,10 +131,10 @@ git clone https://github.com/simplesuite/simplebudget.git
 cd simplebudget
 
 # Install dependencies
-npm ci
+pnpm install
 
 # Start dev server (http://localhost:3000)
-npm run dev
+pnpm dev
 ```
 
 ## Self-Hosting
@@ -178,10 +178,10 @@ public/config.js         # Runtime backend configuration for self-hosted deploym
 
 | Command | Description |
 |---------|-------------|
-| `npm run dev` | Start development server |
-| `npm run build` | Production build |
-| `npm run preview` | Preview production build locally |
-| `npm test` | Run unit tests |
+| `pnpm dev` | Start development server |
+| `pnpm build` | Production build |
+| `pnpm preview` | Preview production build locally |
+| `pnpm test` | Run unit tests |
 
 ## Contributing
 

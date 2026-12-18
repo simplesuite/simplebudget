@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@11.13.1",
   "dependencies": {
     "@emotion/react": "^11.14.0",
     "@emotion/styled": "^11.14.0",
@@ -42,14 +43,5 @@
     "workbox-core": "^7.4.1",
     "workbox-precaching": "^7.4.1",
     "workbox-window": "^7.4.0"
-  },
-  "overrides": {
-    "fast-uri": "^3.1.9",
-    "postcss": "^8.5.35",
-    "brace-expansion@^2.0.0": "^2.1.8",
-    "brace-expansion@^5.0.0": "^5.0.13",
-    "workbox-build": {
-      "glob": "^15.0.3"
-    }
   }
 }
