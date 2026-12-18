@@ -14,7 +14,7 @@ import TrendingUpIcon from '@mui/icons-material/TrendingUp';
 import TrendingDownIcon from '@mui/icons-material/TrendingDown';
 import LockIcon from '@mui/icons-material/Lock';
 import dayjs, { type Dayjs } from 'dayjs';
-import { cumulativeSpending, dayInMonth, observedDays, reportMonth } from '../lib/analyticsDates';
+import { cumulativeSpending, observedDays, reportMonth } from '../lib/analyticsDates';
 import ButtonBase from '@mui/material/ButtonBase';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import Alert from '@mui/material/Alert';
@@ -29,6 +29,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 import { fetchTrendReport, trendRanges, type MonthData, type TrendRange } from '../lib/trendReports';
 import { baselineAverage, categoryMovers, compare, cutAt, projectMonth, type Comparison } from '../lib/trendMetrics';
+import { monthSpending } from '../lib/monthSpending';
 import { buildPlanVsActual, fetchBudgetSummary, spendingByPerson } from '../lib/planVsActual';
 import UserAvatar from './subcomponents/UserAvatar';
 import PlanVsActualTable, { PlanTile } from './subcomponents/PlanVsActualTable';
@@ -200,32 +201,26 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
         .filter(d => d.value > 0)
         .sort((a, b) => b.value - a.value);
 
-    // An expense filed under a category belongs to this month whatever its date; one with no category counts by its date.
-    const endOfToday = dayjs().endOf('day');
-    const countedDay = (transaction: { categoryID: string | null; transactionDate: number }) => {
-        const transactionDate = dayjs(transaction.transactionDate);
-        if (transaction.categoryID === null) return transactionDate.isSame(date, 'month') ? transactionDate.date() : 0;
-        return transactionDate.isAfter(endOfToday) ? 0 : dayInMonth(transactionDate, date);
-    };
-    const expenses: (Expense & { day: number })[] = transactionsArray
-        .filter(transaction => transaction.transactionType === 'expense')
-        .map(transaction => ({ ...transaction, amount: Number(transaction.amount), day: countedDay(transaction) }))
-        .filter(expense => expense.day >= 1 && expense.day <= dayCount);
+    const sectionTypeOf = (categoryID: string) =>
+        sectionsArray.find(section => section.recordID === categoriesArray.find(category => category.recordID === categoryID)?.sectionID)?.sectionType;
+    const spending = monthSpending(transactionsArray, sectionTypeOf, date, dayCount, dayjs());
+    const expenses = spending.filter(item => item.isExpense) as unknown as (Expense & { day: number })[];
+    const refundTotal = spending.filter(item => !item.isExpense).reduce((sum, item) => sum + item.amount, 0);
 
     const dailyAmounts = new Map<number, number>();
     const weekdayAmounts = Array<number>(7).fill(0);
     const weeklyCounts = Array<number>(Math.ceil(dayCount / 7)).fill(0);
-    for (const expense of expenses) {
-        const { day } = expense;
-        dailyAmounts.set(day, (dailyAmounts.get(day) ?? 0) + expense.amount);
-        weekdayAmounts[dayjs(expense.transactionDate).day()] += expense.amount;
-        weeklyCounts[Math.floor((day - 1) / 7)] += 1;
+    for (const item of spending) {
+        dailyAmounts.set(item.day, (dailyAmounts.get(item.day) ?? 0) + item.signed);
+        weekdayAmounts[dayjs(item.transactionDate).day()] += item.signed;
+        if (item.isExpense) weeklyCounts[Math.floor((item.day - 1) / 7)] += 1;
     }
 
     const spendingByDay = cumulativeSpending(dailyAmounts, dayCount);
     const expenseTransactionCount = expenses.length;
-    const totalExpenseAmount = expenses.reduce((sum, expense) => sum + expense.amount, 0);
-    const avgTransactionSize = expenseTransactionCount ? totalExpenseAmount / expenseTransactionCount : 0;
+    const grossExpenseAmount = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+    const totalExpenseAmount = grossExpenseAmount - refundTotal;
+    const avgTransactionSize = expenseTransactionCount ? grossExpenseAmount / expenseTransactionCount : 0;
     const topExpenses = [...expenses].sort((a, b) => b.amount - a.amount).slice(0, 5);
 
     return (
@@ -250,7 +245,7 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
                     {cutoff && <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
                         Through {cutoff}
                     </Typography>}
-                    {expenseTransactionCount ? (
+                    {spending.length ? (
                         <Stack spacing={2}>
                             <Paper component="section" variant="outlined" sx={{
                                 minWidth: 0, borderRadius: 3, p: { xs: 2, lg: 2.5 },
@@ -261,7 +256,7 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
                                     gap: 2, '& > :first-of-type': { gridColumn: { xs: '1 / -1', sm: 'auto' } },
                                 }}>
                                     {[
-                                        { label: 'Total spent', value: currency.format(totalExpenseAmount) },
+                                        { label: refundTotal > 0 ? 'Total spent (net)' : 'Total spent', value: currency.format(totalExpenseAmount) },
                                         { label: 'Expense transactions', value: String(expenseTransactionCount) },
                                         { label: 'Average expense', value: currency.format(avgTransactionSize) },
                                     ].map(({ label, value }) => (
@@ -274,6 +269,11 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
                                         </Box>
                                     ))}
                                 </Box>
+                                {refundTotal > 0 && (
+                                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+                                        {currency.format(grossExpenseAmount)} of expenses less {currency.format(refundTotal)} in refunds
+                                    </Typography>
+                                )}
                             </Paper>
                             <Panel title="Spending over time" detail="Cumulative expenses by calendar day">
                                 <SeriesChart label="Cumulative expenses" kind="area" stepped height={256}
@@ -297,7 +297,7 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
                                         series={[{ name: 'Transactions', color: chartColors[6], values: weeklyCounts }]} />
                                 </Panel>
                             </Box>
-                            <LargestExpenses expenses={topExpenses} />
+                            {topExpenses.length > 0 && <LargestExpenses expenses={topExpenses} />}
                         </Stack>
                     ) : (
                         <Paper variant="outlined" sx={{ borderRadius: 3 }}>
