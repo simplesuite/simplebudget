@@ -1,6 +1,6 @@
 import dayjs from 'dayjs';
 import { describe, expect, it } from 'vitest';
-import { cumulativeSpending, observedDays, reportMonth } from '../lib/analyticsDates';
+import { cumulativeSpending, dayInMonth, observedDays, reportMonth } from '../lib/analyticsDates';
 
 describe('analytics reporting dates', () => {
     it('uses the actual length of past months and caps the current month at today', () => {
@@ -19,5 +19,12 @@ describe('analytics reporting dates', () => {
     it('reaches the end of a historical month even when the last expense was earlier', () => {
         const amounts = new Map([[28, 18]]);
         expect(cumulativeSpending(amounts, 29, 31).slice(26)).toEqual([0, 18, 18, null, null]);
+    });
+
+    it('counts a transaction on the nearest day of the month it is filed under', () => {
+        const april = reportMonth('April', 2026);
+        expect(dayInMonth(dayjs('2026-03-28'), april)).toBe(1);
+        expect(dayInMonth(dayjs('2026-04-09'), april)).toBe(9);
+        expect(dayInMonth(dayjs('2026-05-03'), april)).toBe(30);
     });
 });

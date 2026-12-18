@@ -28,7 +28,12 @@ import { SUPABASE_URL } from '../lib/supabase';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 import { fetchTrendReport, trendRanges, type MonthData, type TrendRange } from '../lib/trendReports';
-import { baselineAverage, categoryMovers, compare, cutAt, type Comparison } from '../lib/trendMetrics';
+import { baselineAverage, categoryMovers, compare, cutAt, projectMonth, type Comparison } from '../lib/trendMetrics';
+import { monthSpending } from '../lib/monthSpending';
+import { buildPlanVsActual, fetchBudgetSummary, spendingByPerson } from '../lib/planVsActual';
+import UserAvatar from './subcomponents/UserAvatar';
+import PlanVsActualTable, { PlanTile } from './subcomponents/PlanVsActualTable';
+import Button from '@mui/material/Button';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { trendsQueryClient } from '../lib/trendsQueryClient';
@@ -196,28 +201,26 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
         .filter(d => d.value > 0)
         .sort((a, b) => b.value - a.value);
 
-    const expenses: Expense[] = transactionsArray
-        .filter(transaction => {
-            const transactionDate = dayjs(transaction.transactionDate);
-            return transaction.transactionType === 'expense' && transactionDate.isSame(date, 'month') && transactionDate.date() <= dayCount;
-        })
-        .map(transaction => ({ ...transaction, amount: Number(transaction.amount) }));
+    const sectionTypeOf = (categoryID: string) =>
+        sectionsArray.find(section => section.recordID === categoriesArray.find(category => category.recordID === categoryID)?.sectionID)?.sectionType;
+    const spending = monthSpending(transactionsArray, sectionTypeOf, date, dayCount, dayjs());
+    const expenses = spending.filter(item => item.isExpense) as unknown as (Expense & { day: number })[];
+    const refundTotal = spending.filter(item => !item.isExpense).reduce((sum, item) => sum + item.amount, 0);
 
     const dailyAmounts = new Map<number, number>();
     const weekdayAmounts = Array<number>(7).fill(0);
     const weeklyCounts = Array<number>(Math.ceil(dayCount / 7)).fill(0);
-    for (const expense of expenses) {
-        const transactionDate = dayjs(expense.transactionDate);
-        const day = transactionDate.date();
-        dailyAmounts.set(day, (dailyAmounts.get(day) ?? 0) + expense.amount);
-        weekdayAmounts[transactionDate.day()] += expense.amount;
-        weeklyCounts[Math.floor((day - 1) / 7)] += 1;
+    for (const item of spending) {
+        dailyAmounts.set(item.day, (dailyAmounts.get(item.day) ?? 0) + item.signed);
+        weekdayAmounts[dayjs(item.transactionDate).day()] += item.signed;
+        if (item.isExpense) weeklyCounts[Math.floor((item.day - 1) / 7)] += 1;
     }
 
     const spendingByDay = cumulativeSpending(dailyAmounts, dayCount);
     const expenseTransactionCount = expenses.length;
-    const totalExpenseAmount = expenses.reduce((sum, expense) => sum + expense.amount, 0);
-    const avgTransactionSize = expenseTransactionCount ? totalExpenseAmount / expenseTransactionCount : 0;
+    const grossExpenseAmount = expenses.reduce((sum, expense) => sum + expense.amount, 0);
+    const totalExpenseAmount = grossExpenseAmount - refundTotal;
+    const avgTransactionSize = expenseTransactionCount ? grossExpenseAmount / expenseTransactionCount : 0;
     const topExpenses = [...expenses].sort((a, b) => b.amount - a.amount).slice(0, 5);
 
     return (
@@ -242,7 +245,7 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
                     {cutoff && <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
                         Through {cutoff}
                     </Typography>}
-                    {expenseTransactionCount ? (
+                    {spending.length ? (
                         <Stack spacing={2}>
                             <Paper component="section" variant="outlined" sx={{
                                 minWidth: 0, borderRadius: 3, p: { xs: 2, lg: 2.5 },
@@ -253,7 +256,7 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
                                     gap: 2, '& > :first-of-type': { gridColumn: { xs: '1 / -1', sm: 'auto' } },
                                 }}>
                                     {[
-                                        { label: 'Total spent', value: currency.format(totalExpenseAmount) },
+                                        { label: refundTotal > 0 ? 'Total spent (net)' : 'Total spent', value: currency.format(totalExpenseAmount) },
                                         { label: 'Expense transactions', value: String(expenseTransactionCount) },
                                         { label: 'Average expense', value: currency.format(avgTransactionSize) },
                                     ].map(({ label, value }) => (
@@ -266,6 +269,11 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
                                         </Box>
                                     ))}
                                 </Box>
+                                {refundTotal > 0 && (
+                                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1.5 }}>
+                                        {currency.format(grossExpenseAmount)} of expenses less {currency.format(refundTotal)} in refunds
+                                    </Typography>
+                                )}
                             </Paper>
                             <Panel title="Spending over time" detail="Cumulative expenses by calendar day">
                                 <SeriesChart label="Cumulative expenses" kind="area" stepped height={256}
@@ -289,7 +297,7 @@ function ThisMonthTab({ hasPro }: { hasPro: boolean }) {
                                         series={[{ name: 'Transactions', color: chartColors[6], values: weeklyCounts }]} />
                                 </Panel>
                             </Box>
-                            <LargestExpenses expenses={topExpenses} />
+                            {topExpenses.length > 0 && <LargestExpenses expenses={topExpenses} />}
                         </Stack>
                     ) : (
                         <Paper variant="outlined" sx={{ borderRadius: 3 }}>
@@ -475,6 +483,16 @@ function TrendsTab() {
         structuralSharing: false,
     });
 
+    // Plan vs. actual comes from the budget_monthly_summary function, which an older database may not have.
+    const summary = useQuery({
+        queryKey: ['trends', budgetID, accountID, SUPABASE_URL, 'summary', year, month, range, today.format('YYYY-MM-DD')],
+        queryFn: ({ signal }) => fetchBudgetSummary(budgetID, currentDate, range, today, signal),
+        enabled,
+    });
+    const [showAllCategories, setShowAllCategories] = React.useState(false);
+    const currentUserID: string | undefined = useGlobalStore(s => s.currentUser?.recordID);
+    const { members, byID: memberByID, multiMember } = useBudgetMembers();
+
     if (!report && isPaused) {
         return <Alert severity="info">Connect to the internet to load historical trends.</Alert>;
     }
@@ -524,6 +542,26 @@ function TrendsTab() {
         },
     ];
 
+    const monthKeys = rangeDates.map(date => date.format('YYYY-MM-01'));
+    const expensePlan = summary.data ? buildPlanVsActual(summary.data, monthKeys, 'expense') : null;
+    const incomePlan = summary.data ? buildPlanVsActual(summary.data, monthKeys, 'income') : null;
+    const hasPlan = [expensePlan, incomePlan].some(model => model?.totals.some(total => total && total.planned > 0));
+    const expenseNow = expensePlan?.totals.at(-1);
+    const incomeNow = incomePlan?.totals.at(-1);
+    const elapsed = partialThrough ? day / currentDate.daysInMonth() : 1;
+    const elapsedCaption = partialThrough ? `Through ${partialThrough} · ${Math.round(elapsed * 100)}% of the month elapsed` : undefined;
+    const visibleCategories = showAllCategories ? Infinity : 12;
+
+    // Who added the spending, for budgets with more than one member.
+    const people = multiMember && summary.data ? spendingByPerson(summary.data, monthKeys) : [];
+    const personName = (creatorID: string | null) => creatorID === null ? 'Unknown'
+        : creatorID === currentUserID ? 'You'
+            : memberByID.get(creatorID)?.fullName?.trim() || 'Former member';
+    const memberOrder = members.map(member => member.recordID);
+    const personChartColor = (creatorID: string | null, index: number) =>
+        creatorID === null ? '#8a8f98' : chartColors[(memberOrder.indexOf(creatorID) >= 0 ? memberOrder.indexOf(creatorID) : index) % chartColors.length];
+    const peopleTotal = people.reduce((sum, person) => sum + person.total, 0);
+
     const movers = categoryMovers(thisMonth, priors);
     const rangeTotals = new Map<string, number>();
     months.forEach(m => m?.categorySpending.forEach((amount, name) => rangeTotals.set(name, (rangeTotals.get(name) ?? 0) + amount)));
@@ -542,6 +580,13 @@ function TrendsTab() {
         color,
         values: cumulativeSpending(month.dailySpending, month.dayCount, paceDayCount),
     }));
+
+    const projection = partialThrough && thisMonth ? projectMonth(thisMonth, priors, currentDate.daysInMonth()) : null;
+    const projectedSeries = projection ? [{
+        name: `${currentDate.format('MMM YYYY')} (projected)`, color: paceColors[2], values: [
+            ...projection.values, ...Array<number | null>(Math.max(0, paceDayCount - projection.values.length)).fill(null),
+        ], stepped: false, dashed: true,
+    }] : [];
 
     if (!hasCashFlow && !comparisons.length) {
         return (
@@ -585,6 +630,87 @@ function TrendsTab() {
                         <SeriesChart label="Income, expenses and net by month" height={260}
                             categories={monthLabels} series={cashFlowSeries} />
                     </Panel>
+                </Box>
+            )}
+            {summary.isPending && enabled && <Skeleton variant="rounded" height={160} />}
+            {summary.isError && <Alert severity="warning">Plan vs. actual could not be loaded.</Alert>}
+            {expensePlan && incomePlan && hasPlan && (
+                <Box>
+                    <SectionHeading>Plan vs. actual</SectionHeading>
+                    <Stack spacing={2}>
+                        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' } }}>
+                            {expenseNow && <PlanTile label={`Spent in ${currentDate.format('MMMM')}`} actual={expenseNow.actual}
+                                planned={expenseNow.planned} verb="Spent" goodWhen="under" caption={elapsedCaption} />}
+                            {incomeNow && <PlanTile label={`Income in ${currentDate.format('MMMM')}`} actual={incomeNow.actual}
+                                planned={incomeNow.planned} verb="Received" goodWhen="over" caption={elapsedCaption} />}
+                        </Box>
+                        <Panel title="Planned vs. actual spending" detail={partialThrough
+                            ? `${currentDate.format('MMM')} actual is through ${partialThrough}; the plan is for the full month`
+                            : undefined}>
+                            <SeriesChart label="Planned and actual spending by month" height={240} categories={monthLabels}
+                                series={[
+                                    { name: 'Planned', color: chartColors[0], values: expensePlan.totals.map(total => total ? total.planned : null) },
+                                    { name: 'Actual', color: chartColors[1], values: expensePlan.totals.map(total => total ? total.actual : null) },
+                                ]} />
+                        </Panel>
+                        {expensePlan.categories.length > 0 && (
+                            <Panel title="Spending vs. plan by category"
+                                detail="Each cell is spending as a share of that month's plan. Shaded cells went over plan.">
+                                <PlanVsActualTable model={expensePlan} monthLabels={monthLabels} visible={visibleCategories} />
+                                {expensePlan.categories.length > 12 && (
+                                    <Button size="small" sx={{ mt: 1 }} onClick={() => setShowAllCategories(value => !value)}>
+                                        {showAllCategories ? 'Show fewer categories' : `Show all ${expensePlan.categories.length} categories`}
+                                    </Button>
+                                )}
+                            </Panel>
+                        )}
+                    </Stack>
+                </Box>
+            )}
+            {people.length > 0 && (
+                <Box>
+                    <SectionHeading>Spending by person</SectionHeading>
+                    <Stack spacing={2}>
+                        <Panel title="Spending by person each month"
+                            detail="Who added the spending. Refunds reduce the person who added them.">
+                            <SeriesChart label="Spending by person by month" height={240} stack categories={monthLabels}
+                                series={people.map((person, index) => ({
+                                    name: personName(person.creatorID), color: personChartColor(person.creatorID, index), values: person.months,
+                                }))} />
+                            <Box sx={{ overflowX: 'auto', mt: 1.5 }}>
+                                <Table size="small" aria-label="Spending by person" sx={{
+                                    minWidth: 280, fontVariantNumeric: 'tabular-nums',
+                                    '& .MuiTableCell-root': { px: 0.75, py: 1, borderColor: 'divider' },
+                                    '& tbody tr:last-child > *': { borderBottom: 0 },
+                                }}>
+                                    <TableHead>
+                                        <TableRow>
+                                            <TableCell scope="col">Person</TableCell>
+                                            <TableCell scope="col" align="right">{currentDate.format('MMM YYYY')}</TableCell>
+                                            <TableCell scope="col" align="right">Last {range} months</TableCell>
+                                            <TableCell scope="col" align="right">Share</TableCell>
+                                        </TableRow>
+                                    </TableHead>
+                                    <TableBody>
+                                        {people.map(person => (
+                                            <TableRow key={person.creatorID ?? 'unknown'}>
+                                                <TableCell component="th" scope="row">
+                                                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                                        <UserAvatar user={{ recordID: person.creatorID ?? '', fullName: memberByID.get(person.creatorID ?? '')?.fullName ?? null }}
+                                                            sx={{ width: 24, height: 24, fontSize: 11, ...(person.creatorID === null ? { bgcolor: 'action.disabledBackground', color: 'text.secondary' } : {}) }} />
+                                                        <Typography variant="body2" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{personName(person.creatorID)}</Typography>
+                                                    </Box>
+                                                </TableCell>
+                                                <TableCell align="right">{currency.format(person.months.at(-1) ?? 0)}</TableCell>
+                                                <TableCell align="right">{currency.format(person.total)}</TableCell>
+                                                <TableCell align="right">{peopleTotal > 0 ? `${Math.round(person.total / peopleTotal * 100)}%` : '—'}</TableCell>
+                                            </TableRow>
+                                        ))}
+                                    </TableBody>
+                                </Table>
+                            </Box>
+                        </Panel>
+                    </Stack>
                 </Box>
             )}
             {comparisons.length > 0 && (
@@ -639,7 +765,16 @@ function TrendsTab() {
                                 ? `Cumulative expenses by day · current month through ${partialThrough}`
                                 : 'Cumulative expenses by day of the month'}>
                                 <SeriesChart label="Cumulative spending pace by month" kind="line" stepped height={260}
-                                    categories={paceDays} series={paceSeries} />
+                                    categories={paceDays} series={[...paceSeries, ...projectedSeries]} />
+                                {projection && (
+                                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                                        On pace for about <strong>{currency.format(projection.total)}</strong> by {currentDate.endOf('month').format('MMM D')}
+                                        {expenseNow && expenseNow.planned > 0 ? ` against ${currency.format(expenseNow.planned)} planned` : ''}
+                                        {' · '}{projection.basis === 'pattern'
+                                            ? `based on how your last ${projection.months} months filled up`
+                                            : 'at your current daily average'}
+                                    </Typography>
+                                )}
                             </Panel>
                         )}
                     </Stack>

@@ -76,6 +76,7 @@ export default function useCategoryActions() {
                     ? { ...obj, amount: Number(Math.abs(categorySum)) }
                     : obj
             ));
+            invalidateTrends(useTableStore.getState().currentBudgetAndMonth.budgetID);
             setLoadingOpen(false);
             setSnackSev('success');
             setSnackText('Category Balanced!');
@@ -105,6 +106,7 @@ export default function useCategoryActions() {
                     ? { ...obj, amount: remaining }
                     : obj
             ));
+            invalidateTrends(useTableStore.getState().currentBudgetAndMonth.budgetID);
             setLoadingOpen(false);
             setSnackSev('success');
             setSnackText('Allocated ' + formatter.format(remaining) + ' to this category');
@@ -174,7 +176,7 @@ export default function useCategoryActions() {
                     ? { ...obj, categoryName: name, amount: Number(amount), ...(categoryNote !== undefined && { categoryNote }) }
                     : obj
             ));
-            if (name !== currentCategory?.categoryName) invalidateTrends(currentSection?.budgetID);
+            invalidateTrends(currentSection?.budgetID);
             setLoadingOpen(false);
             setSnackSev('success');
             setSnackText('Category updated!');
