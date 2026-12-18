@@ -1,3 +1,4 @@
+import { invalidateTrends } from '../../lib/trendsQueryClient';
 import React from 'react';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
@@ -131,6 +132,7 @@ export default function CopyBudget() {
                 setCategories((prev: any[]) => [...prev, ...newCategories])
             }
 
+            invalidateTrends(currentBudget.budgetID)
             setLoadingOpen(false)
             setOpenCopyBudget(false)
             setSnackSev('success')

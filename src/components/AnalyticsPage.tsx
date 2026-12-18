@@ -29,6 +29,9 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 import { fetchTrendReport, trendRanges, type MonthData, type TrendRange } from '../lib/trendReports';
 import { baselineAverage, categoryMovers, compare, cutAt, type Comparison } from '../lib/trendMetrics';
+import { buildPlanVsActual, fetchBudgetSummary } from '../lib/planVsActual';
+import PlanVsActualTable, { PlanTile } from './subcomponents/PlanVsActualTable';
+import Button from '@mui/material/Button';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { trendsQueryClient } from '../lib/trendsQueryClient';
@@ -475,6 +478,14 @@ function TrendsTab() {
         structuralSharing: false,
     });
 
+    // Plan vs. actual comes from the budget_monthly_summary function, which an older database may not have.
+    const summary = useQuery({
+        queryKey: ['trends', budgetID, accountID, SUPABASE_URL, 'summary', year, month, range, today.format('YYYY-MM-DD')],
+        queryFn: ({ signal }) => fetchBudgetSummary(budgetID, currentDate, range, today, signal),
+        enabled,
+    });
+    const [showAllCategories, setShowAllCategories] = React.useState(false);
+
     if (!report && isPaused) {
         return <Alert severity="info">Connect to the internet to load historical trends.</Alert>;
     }
@@ -523,6 +534,16 @@ function TrendsTab() {
             values: rangeMonths.map(m => m ? Math.round((m.totalIncome - m.totalSpent) * 100) / 100 : null),
         },
     ];
+
+    const monthKeys = rangeDates.map(date => date.format('YYYY-MM-01'));
+    const expensePlan = summary.data ? buildPlanVsActual(summary.data, monthKeys, 'expense') : null;
+    const incomePlan = summary.data ? buildPlanVsActual(summary.data, monthKeys, 'income') : null;
+    const hasPlan = [expensePlan, incomePlan].some(model => model?.totals.some(total => total && total.planned > 0));
+    const expenseNow = expensePlan?.totals.at(-1);
+    const incomeNow = incomePlan?.totals.at(-1);
+    const elapsed = partialThrough ? day / currentDate.daysInMonth() : 1;
+    const elapsedCaption = partialThrough ? `Through ${partialThrough} · ${Math.round(elapsed * 100)}% of the month elapsed` : undefined;
+    const visibleCategories = showAllCategories ? Infinity : 12;
 
     const movers = categoryMovers(thisMonth, priors);
     const rangeTotals = new Map<string, number>();
@@ -585,6 +606,41 @@ function TrendsTab() {
                         <SeriesChart label="Income, expenses and net by month" height={260}
                             categories={monthLabels} series={cashFlowSeries} />
                     </Panel>
+                </Box>
+            )}
+            {summary.isPending && enabled && <Skeleton variant="rounded" height={160} />}
+            {summary.isError && <Alert severity="warning">Plan vs. actual could not be loaded.</Alert>}
+            {expensePlan && incomePlan && hasPlan && (
+                <Box>
+                    <SectionHeading>Plan vs. actual</SectionHeading>
+                    <Stack spacing={2}>
+                        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', sm: 'repeat(2, minmax(0, 1fr))' } }}>
+                            {expenseNow && <PlanTile label={`Spent in ${currentDate.format('MMMM')}`} actual={expenseNow.actual}
+                                planned={expenseNow.planned} verb="Spent" goodWhen="under" caption={elapsedCaption} />}
+                            {incomeNow && <PlanTile label={`Income in ${currentDate.format('MMMM')}`} actual={incomeNow.actual}
+                                planned={incomeNow.planned} verb="Received" goodWhen="over" caption={elapsedCaption} />}
+                        </Box>
+                        <Panel title="Planned vs. actual spending" detail={partialThrough
+                            ? `${currentDate.format('MMM')} actual is through ${partialThrough}; the plan is for the full month`
+                            : undefined}>
+                            <SeriesChart label="Planned and actual spending by month" height={240} categories={monthLabels}
+                                series={[
+                                    { name: 'Planned', color: chartColors[0], values: expensePlan.totals.map(total => total ? total.planned : null) },
+                                    { name: 'Actual', color: chartColors[1], values: expensePlan.totals.map(total => total ? total.actual : null) },
+                                ]} />
+                        </Panel>
+                        {expensePlan.categories.length > 0 && (
+                            <Panel title="Spending vs. plan by category"
+                                detail="Each cell is spending as a share of that month's plan. Shaded cells went over plan.">
+                                <PlanVsActualTable model={expensePlan} monthLabels={monthLabels} visible={visibleCategories} />
+                                {expensePlan.categories.length > 12 && (
+                                    <Button size="small" sx={{ mt: 1 }} onClick={() => setShowAllCategories(value => !value)}>
+                                        {showAllCategories ? 'Show fewer categories' : `Show all ${expensePlan.categories.length} categories`}
+                                    </Button>
+                                )}
+                            </Panel>
+                        )}
+                    </Stack>
                 </Box>
             )}
             {comparisons.length > 0 && (
