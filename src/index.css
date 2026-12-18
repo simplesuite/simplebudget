@@ -19,3 +19,8 @@ code {
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
+
+/* Dead space below dialog content so the lowest fields can scroll clear of the on-screen keyboard */
+.MuiDialog-paperFullScreen .MuiDialogContent-root {
+  padding-bottom: 40dvh;
+}

@@ -268,7 +268,7 @@ export default function App() {
               aria-labelledby={desktop ? 'screen-heading' : undefined}
               sx={desktop
                 ? { width: '100%', minWidth: 0, maxWidth: 1560, mx: 'auto', px: { xs: 3, lg: 4 }, py: 3 }
-                : { p: 2, mb: 11, pt: 'calc(16px + env(safe-area-inset-top, 0px))' }}
+                : { p: 2, mb: 11, pt: 'calc(16px + env(safe-area-inset-top, 0px))', pb: 'calc(16px + 30dvh)' }}
             >
               {desktop && (
                 <Box sx={isBudgetPage
