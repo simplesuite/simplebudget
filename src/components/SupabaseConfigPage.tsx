@@ -25,13 +25,19 @@ import {
     isCustomSupabaseConfig,
     isSelfHostedConfig,
 } from "../lib/supabase";
+import { validateBackendKey, validateBackendUrl } from "../lib/backendConfig";
 
 export default function SupabaseConfigPage() {
     const navigate = useNavigate();
     const currentTheme = useGlobalStore(s => s.themeAtom);
 
     const existingConfig = localStorage.getItem('supabaseCustomConfig');
-    const parsed = existingConfig ? JSON.parse(existingConfig) : null;
+    let parsed: { url?: string; key?: string } | null = null;
+    try {
+        parsed = existingConfig ? JSON.parse(existingConfig) : null;
+    } catch {
+        parsed = null;
+    }
 
     const [mode, setMode] = React.useState<'production' | 'custom'>(
         isCustomSupabaseConfig() ? 'custom' : 'production'
@@ -71,14 +77,18 @@ export default function SupabaseConfigPage() {
             setError('Supabase API Key is required.');
             return;
         }
-        try {
-            new URL(url.trim());
-        } catch {
-            setError('Please enter a valid URL.');
+        const checkedUrl = validateBackendUrl(url);
+        if (!checkedUrl.valid) {
+            setError(checkedUrl.error);
+            return;
+        }
+        const checkedKey = validateBackendKey(apiKey);
+        if (!checkedKey.valid) {
+            setError(checkedKey.error);
             return;
         }
 
-        setCustomSupabaseConfig(url.trim(), apiKey.trim());
+        setCustomSupabaseConfig(checkedUrl.url, checkedKey.key);
         // Save VAPID public key if provided (optional — needed for push notifications)
         if (vapidKey.trim()) {
             localStorage.setItem('vapidPublicKey', vapidKey.trim());
