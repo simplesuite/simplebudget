@@ -66,7 +66,6 @@ interface TransactionFieldsProps {
 
     /** Hide the category picker (split mode renders its own rows). */
     showCategory?: boolean;
-    categoryRequired?: boolean;
     category?: CategoryGroupOption | null;
     onCategoryChange?: (v: CategoryGroupOption | null) => void;
     categoryGroups?: CategoryGroupOption[];
@@ -89,7 +88,6 @@ export default function TransactionFields({
     titleLabel = 'Title',
     titlePlaceholder,
     showCategory = true,
-    categoryRequired = false,
     category = null,
     onCategoryChange,
     categoryGroups = [],
@@ -234,7 +232,7 @@ export default function TransactionFields({
                         value={category}
                         onChange={(_e: any, newValue: any) => { if (onCategoryChange) onCategoryChange(newValue); }}
                         renderInput={(params) => (
-                            <TextField onFocus={selectFocused} margin='none' {...params} label='Category' required={categoryRequired} />
+                            <TextField onFocus={selectFocused} margin='none' {...params} label='Category' />
                         )}
                         renderOption={(props, option) => (
                             <li {...props} key={option.id}>

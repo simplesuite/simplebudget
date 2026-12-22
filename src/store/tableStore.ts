@@ -44,9 +44,15 @@ export const useTableStore = create<TableState>((set) => ({
         });
     },
     transactions: [],
-    setTransactions: (val) => set((state) => ({
-        transactions: typeof val === 'function' ? val(state.transactions) : val,
-    })),
+    setTransactions: (val) => set((state) => {
+        const transactions = typeof val === 'function' ? val(state.transactions) : val;
+        const { budgetID } = state.currentBudgetAndMonth;
+        if (budgetID) {
+            writeBudgetCache(getBudgetScope(), 'uncategorized:' + budgetID,
+                transactions.filter(row => row.categoryID === null && row.budgetID === budgetID));
+        }
+        return { transactions };
+    }),
     categories: [],
     setCategories: (val) => set((state) => ({
         categories: typeof val === 'function' ? val(state.categories) : val,
