@@ -27,7 +27,14 @@ export default function useGrabBudgetData() {
         const previous = readBudgetCache<BudgetSnapshot>(scope, cacheKey);
         if (!active()) return;
         if (previous || !navigator.onLine) {
-            useTableStore.setState(previous ?? { sections: [], categories: [], transactions: [] });
+            const cached = previous ?? { sections: [], categories: [], transactions: [] };
+            const shared = readBudgetCache<any[]>(scope, 'uncategorized:' + budgetID);
+            useTableStore.setState({
+                ...cached,
+                transactions: shared
+                    ? [...cached.transactions.filter(row => row.categoryID !== null), ...shared]
+                    : cached.transactions,
+            });
         }
         if (!navigator.onLine) return;
 
@@ -44,6 +51,7 @@ export default function useGrabBudgetData() {
             if (!snapshot || !active()) return;
             useTableStore.setState(snapshot);
             writeBudgetCache(scope, cacheKey, snapshot);
+            writeBudgetCache(scope, 'uncategorized:' + budgetID, snapshot.transactions.filter(row => row.categoryID === null));
         } catch (error) {
             if (active()) console.warn('Unable to refresh budget data:', error);
         } finally {
@@ -54,15 +62,15 @@ export default function useGrabBudgetData() {
         async function fetchSnapshot(): Promise<BudgetSnapshot | undefined> {
             const sections = await supaSections(budgetID, month, year);
             if (!sections || !active()) return;
-            if (!sections.length) return { sections, categories: [], transactions: [] };
 
-            const categories = await supaCategories(sections.map(section => section.recordID));
+
+            const categories = sections.length ? await supaCategories(sections.map(section => section.recordID)) : [];
             if (!categories || !active()) return;
-            if (!categories.length) return { sections, categories, transactions: [] };
+
 
             const [uncategorized, categorized] = await Promise.all([
                 supaTransactions(budgetID),
-                supaTransactionsFromCategories(categories.map(category => category.recordID)),
+                categories.length ? supaTransactionsFromCategories(categories.map(category => category.recordID)) : [],
             ]);
             if (!uncategorized || !categorized) return;
             return { sections, categories, transactions: [...categorized, ...uncategorized] };

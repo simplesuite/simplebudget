@@ -151,18 +151,19 @@ export default function AddTransaction() {
             }
             return
         }
-        if (!selectedCategory) {
-            setErrorText('Please select a category')
+        const title = customTitle || selectedCategory?.label
+        if (!title) {
+            setErrorText('Please enter a title or select a category')
             return
         }
         setLoadingOpen(true)
         let newTransaction = {
             recordID: uuidv4(),
             budgetID: currentBudget.budgetID,
-            categoryID: selectedCategory.id,
+            categoryID: selectedCategory?.id ?? null,
             //@ts-ignore
             amount: transactionAmount === '' ? 0 : Math.round(transactionAmount * 100) / 100,
-            title: customTitle || selectedCategory.label,
+            title,
             transactionDate: dayjs(transactionDate).valueOf() !== null ? dayjs(transactionDate).valueOf() : dayjs().valueOf(),
             transactionType: transactionType,
             creatorID: currentUserData.recordID,
@@ -309,7 +310,6 @@ export default function AddTransaction() {
                             titleLabel={splitBool ? 'Overall Title' : 'Title'}
                             titlePlaceholder={splitBool ? splitTitlePlaceholder : selectedCategory?.label}
                             showCategory={!splitBool}
-                            categoryRequired
                             category={selectedCategory ?? null}
                             onCategoryChange={setTransactionCategory}
                             categoryGroups={categoryGroups}
